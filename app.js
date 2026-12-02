@@ -1,5 +1,5 @@
-import { getSession, signIn, signOut, loadArchive, getDetail } from './api.js';
-import { demoArchive } from './demo.js';
+import { getSession, signIn, signOut, loadArchive, getDetail, passkeysSupported, registerPasskey, signInWithPasskey } from './api.js';
+import { showMacConsent, listenForMacSetup, announceMacSetup } from './mac-consent.js';
 
 const app = document.getElementById('app');
 const pages = {dashboard:'대시보드', archive:'전체 기록', projects:'프로젝트', links:'저장한 링크'};
@@ -23,6 +23,10 @@ const paths = {
   menu:['M3 6h18','M3 12h18','M3 18h18'], close:['m6 6 12 12','M18 6 6 18'],
   logout:['M10 4H4v16h6','M9 12h12','m17 8 4 4-4 4'],
   lock:['M5 10h14v11H5z','M8 10V7a4 4 0 1 1 8 0v3'],
+  fingerprint:['M4 11a8 8 0 0 1 16 0v2','M7 12a5 5 0 0 1 10 0v2c0 3 1 5 2 6','M10 12a2 2 0 0 1 4 0v3c0 3 1 5 2 7','M4 14c0 3-.5 4-1 5','M7 15c0 3-.6 5-1.5 6','M10 15c0 2-.3 4-1 6'],
+  laptop:['M4 4h16v12H4z','m4 16-2 4h20l-2-4','M10 18h4'],
+  download:['M12 3v12','m7 10 5 5 5-5','M4 16v5h16v-5'],
+  check:['m4 12 5 5L20 6'],
   refresh:['M20 7v5h-5','M19 11a7.5 7.5 0 1 0-1 7'],
   right:['m9 5 7 7-7 7'], left:['m15 5-7 7 7 7'],
   calendar:['M3 6h18v15H3z','M7 3v6','M17 3v6','M3 11h18'],
@@ -114,8 +118,8 @@ function sideContent(){
       b.title=row.name;b.append(e('i','project-dot color-'+i),e('span','project-shortcut-name',row.name));area.append(b);
     }
   }
-  const foot=box('side-account',box('account-avatar',icon(state.session?'user':'archive')),box('account-text',e('strong','account-name',state.session?'내 보관함':'예시 보관함'),e('span','account-caption',state.session?state.session.user.email:'미리보기')));
-  if(state.session)foot.append(iconButton('icon-button signout','로그아웃','logout',logout));
+  const foot=box('side-account',box('account-avatar',icon('user')),box('account-text',e('strong','account-name','내 보관함'),e('span','account-caption',state.session.user.email)));
+  foot.append(iconButton('icon-button signout','로그아웃','logout',logout));
   return [brand,makeNav(),area,foot];
 }
 function initShell(){
@@ -133,8 +137,10 @@ function initShell(){
   ws.append(top,main);shell.append(sidebar,ws);app.replaceChildren(shell);
 }
 function accountContent(){
-  if(state.session) return [iconButton('icon-button refresh-button','최신 기록 불러오기','refresh',fetchArchive)];
-  return [e('span','mode-badge','미리보기'),button('login-button','로그인',loginModal,'lock')];
+  const passkey=button('secondary-button account-action passkey-settings','패스키 등록',passkeyModal,'fingerprint');
+  passkey.title='패스키 등록';passkey.setAttribute('aria-label','패스키 등록');
+  return [passkey,button('login-button connect-button','Mac 연결',connectMacModal,'laptop'),
+          iconButton('icon-button refresh-button','최신 기록 불러오기','refresh',fetchArchive)];
 }
 function repaint(){sidebar.replaceChildren(...sideContent());crumb.textContent=pages[state.page]; account.replaceChildren(...accountContent());renderPage();}
 function modal(cls,label){
@@ -286,34 +292,117 @@ function renderPage(){
   const blocks=state.page==='dashboard'?dashboard():state.page==='projects'?projectPage():archive();
   main.append(...blocks);
 }
-function loginModal(){
-  const d=modal('login-modal','내 보관함 로그인');
-  const close=iconButton('icon-button modal-close','로그인 창 닫기','close',()=>d.close());
-  const intro=box('login-intro',box('login-mark',icon('brand')),e('h2','modal-title','내 보관함 로그인'),e('p','modal-description','두 맥에서 제2의 뇌를 연결할 때 사용한 이메일과 앱 비밀번호를 입력하세요.'));
-  const form=e('form','login-form');
-  const field=(label,type,autocomplete)=>{
-    const wrap=e('label','form-field');const inp=e('input','form-input');inp.type=type;inp.name=type==='email'?'email':'password';inp.autocomplete=autocomplete;inp.required=true;
-    if(type==='email')inp.placeholder='name@example.com';
-    wrap.append(e('span','field-label',label),inp);return [wrap,inp];
-  };
-  const [a,email]=field('이메일','email','username');const [b,pw]=field('앱 비밀번호','password','current-password');
-  const err=e('p','form-error');err.setAttribute('role','alert');err.hidden=true;
-  const submit=e('button','primary-button submit-button','로그인');submit.type='submit';
-  let active=true;d.addEventListener('close',()=>{active=false;pw.value='';},{once:true});
-  form.append(a,b,err,submit);form.addEventListener('submit',async ev=>{
-    ev.preventDefault();if(submit.disabled)return;
-    err.hidden=true;submit.disabled=true;close.disabled=true;d.setAttribute('aria-busy','true');submit.textContent='로그인 중…';
+function renderLogin(notice='') {
+  const screen=e('main','auth-screen');
+  screen.id='main-content';screen.tabIndex=-1;
+  const brand=box('auth-brand',box('brand-mark',icon('brand')),e('span','brand-name','제2의 뇌'));
+  const identity=box('auth-identity',brand,box('auth-identity-copy',
+    e('h2','','작업 서재'),e('p','','Codex 작업 카드와 저장한 자료를 한곳에서 찾아보세요.')));
+  const art=box('auth-art');art.setAttribute('aria-hidden','true');identity.append(art);
+  const title=e('h1','auth-title','내 보관함 로그인');
+  const intro=e('p','modal-description','제2의 뇌에 연결한 계정으로 들어오세요.');
+  const content=box('auth-content',title,intro);
+  const pairingNotice=e('p','session-notice');pairingNotice.setAttribute('role','status');
+  pairingNotice.hidden=true;content.append(pairingNotice);announceMacSetup(pairingNotice);
+  if(notice){const n=e('p','session-notice',notice);n.setAttribute('role','status');content.append(n);}
+  const status=e('p','form-error');status.setAttribute('role','alert');status.hidden=true;
+  const form=e('form','auth-form');
+  function field(label,type,autocomplete){
+    const wrap=e('label','form-field');
+    const input=e('input','form-input');input.type=type;input.name=type==='email'?'email':'password';
+    input.autocomplete=autocomplete;input.required=true;
+    if(type==='email')input.placeholder='name@example.com';
+    wrap.append(e('span','field-label',label),input);form.append(wrap);return input;
+  }
+  const email=field('이메일','email','username');
+  const password=field('앱 비밀번호','password','current-password');
+  const supported=passkeysSupported();
+  const submit=e('button',supported?'secondary-button auth-submit':'primary-button auth-submit','이메일로 로그인');
+  submit.type='submit';form.append(submit);
+  const passkey=button('primary-button auth-passkey','패스키로 로그인',()=>authenticate(true),'fingerprint');
+  if(supported){
+    content.append(passkey,e('p','auth-help','등록한 패스키를 Touch ID 등으로 확인합니다.'),box('auth-divider',e('span','','또는')));
+  }
+  content.append(form,status);
+  content.append(e('p','auth-footnote',supported?'처음이라면 이메일로 로그인한 뒤 패스키를 등록하세요.':'패스키를 지원하는 브라우저에서는 지문으로 로그인할 수 있습니다.'));
+  let pending=false;
+  async function authenticate(usePasskey){
+    if(pending)return;
+    pending=true;status.hidden=true;submit.disabled=true;passkey.disabled=true;
+    const action=usePasskey?passkey.querySelector('span'):submit;
+    const label=action.textContent;action.textContent=usePasskey?'패스키 확인 중…':'로그인 중…';
+    content.setAttribute('aria-busy','true');
     try{
-      const session=await signIn(email.value.trim(),pw.value);
-      if(!active){if(session)await signOut();return;}
-      pw.value='';state.session=session;state.error='';setRecords([]);
-      Object.assign(state,{page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new'});search.value='';
-      d.close();await fetchArchive();
-    }catch(ex){
-      if(active){err.textContent=ex.message||'로그인하지 못했습니다.';err.hidden=false;pw.focus();pw.select();}
-    }finally{d.removeAttribute('aria-busy');submit.disabled=false;close.disabled=false;submit.textContent='로그인';}
-  });
-  d.append(close,intro,form);d.showModal();email.focus();
+      const session=usePasskey?await signInWithPasskey():await signIn(email.value.trim(),password.value);
+      password.value='';await enterWorkspace(session);
+    }catch(error){
+      if(!screen.isConnected)return;
+      status.textContent=error.message||'로그인하지 못했습니다.';status.hidden=false;
+      if(!usePasskey){password.focus();password.select();}
+    }finally{
+      pending=false;submit.disabled=false;passkey.disabled=false;action.textContent=label;content.removeAttribute('aria-busy');
+    }
+  }
+  form.addEventListener('submit',event=>{event.preventDefault();authenticate(false);});
+  screen.append(box('auth-layout',identity,content));app.replaceChildren(screen);document.title='로그인 · 제2의 뇌';
+}
+async function enterWorkspace(session){
+  Object.assign(state,{session,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',error:''});
+  setRecords([]);document.title='작업 서재 · 제2의 뇌';
+  if(showMacConsent(app,{onLogout:logout}))return;
+  initShell();
+  await fetchArchive();
+}
+function passkeyModal(){
+  const d=modal('setup-modal','패스키 등록');
+  const close=iconButton('icon-button modal-close','패스키 창 닫기','close',()=>d.close());
+  const heading=e('h2','modal-title','패스키 등록');
+  const text=e('p','modal-description','이 계정에 패스키를 저장하면 다음 로그인부터 Touch ID 등으로 본인을 확인할 수 있습니다.');
+  const email=e('p','setup-identity',state.session.user.email);
+  d.append(close,box('setup-mark',icon('fingerprint')),heading,text,email);
+  if(passkeysSupported()){
+    const feedback=e('p','setup-feedback');feedback.setAttribute('role','status');feedback.hidden=true;
+    const action=button('primary-button setup-action','이 계정에 패스키 등록',enroll,'fingerprint');
+    const controller=new AbortController();
+    d.addEventListener('close',()=>controller.abort(),{once:true});
+    async function enroll(){
+      action.disabled=true;feedback.hidden=true;
+      try{
+        await registerPasskey({signal:controller.signal});
+        if(!d.open)return;
+        action.replaceChildren(icon('check'),e('span','','패스키 등록 완료'));
+        feedback.className='setup-feedback success';feedback.textContent='다음부터 로그인 화면에서 ‘패스키로 로그인’을 선택하세요.';feedback.hidden=false;
+      }catch(error){
+        if(!d.open||controller.signal.aborted)return;
+        if(error.code==='AUTH_REQUIRED'){d.close();expire();return;}
+        action.disabled=false;feedback.className='setup-feedback form-error';feedback.textContent=error.message||'패스키를 등록하지 못했습니다.';feedback.hidden=false;
+      }
+    }
+    d.append(action,feedback);
+  }else{
+    d.append(e('p','setup-feedback','패스키 등록을 지원하는 브라우저에서 이 계정으로 로그인해 주세요.'));
+  }
+  d.showModal();
+}
+function connectMacModal(){
+  const d=modal('setup-modal mac-setup','Mac 연결');
+  const close=iconButton('icon-button modal-close','Mac 연결 창 닫기','close',()=>d.close());
+  const isMac=/Mac/i.test(navigator.userAgentData?.platform||navigator.platform)&&!(navigator.maxTouchPoints>1&&/MacIntel/i.test(navigator.platform));
+  d.append(close,box('setup-mark',icon('laptop')),e('h2','modal-title',isMac?'이 Mac 연결':'새 Mac 연결'),
+    e('p','modal-description','이 Mac에 남아 있는 이전 Codex 작업을 카드로 정리합니다. 이후 Mac에 로그인해 있는 동안 15분마다 새 작업을 이 보관함에 동기화합니다.'),
+    e('p','setup-identity',state.session.user.email));
+  if(isMac){
+    const list=e('ol','setup-steps');
+    for(const line of ['설치 파일을 내려받아 압축을 풉니다.','‘이 맥 연결.command’를 열고 브라우저에서 계정을 확인해 연결을 승인합니다.'])list.append(e('li','',line));
+    const download=e('a','primary-button setup-action');download.href='./downloads/second-brain-mac.zip';download.download='second-brain-mac.zip';
+    download.addEventListener('click',()=>listenForMacSetup(app,logout));
+    download.append(icon('download'),e('span','','Mac 연결 파일 다운로드'));
+    const sync=e('a','secondary-button setup-action sync-now','지금 동기화');sync.href='secondbrain-atlas://sync';
+    d.append(list,download,box('existing-mac',e('p','setup-subtitle','이 Mac에 이미 연결된 보관함으로'),sync));
+  }else{
+    d.append(e('p','setup-feedback','연결할 Mac의 브라우저에서 이 사이트에 로그인하고 ‘Mac 연결’을 눌러주세요.'));
+  }
+  d.showModal();
 }
 function infoBlock(title,values){
   if(!values.length)return null;
@@ -359,18 +448,17 @@ async function detail(record){
     catch(ex){if(!controller.signal.aborted){if(ex.code==='AUTH_REQUIRED'){d.close();expire();}else paint(record,false,ex.message||'기록을 불러오지 못했습니다.');}}
   }
 }
-function resetToPreview(){
-  state.loadToken++;loadingController?.abort();detailController?.abort();if(lastModal?.open)lastModal.close();
+function returnToLogin(notice=''){
+  state.loadToken++;loadingController?.abort();detailController?.abort();
+  if(lastModal?.open)lastModal.close();
   Object.assign(state,{session:null,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',pending:false,error:''});
-  search.value='';setRecords(demoArchive());repaint();
+  setRecords([]);renderLogin(notice);
+  shell=sidebar=main=top=search=account=crumb=null;
 }
-function expire(){
-  resetToPreview();const banner=e('p','session-notice','로그인 시간이 만료됐습니다. 다시 로그인해 주세요.');
-  banner.setAttribute('role','status');account.prepend(banner);
-}
+function expire(){returnToLogin('로그인 시간이 만료됐습니다. 다시 로그인해 주세요.');}
 async function logout(){
-  const task=signOut();resetToPreview();
-  try{await task;}catch{/* The tab has already discarded its session and archive. */}
+  const task=signOut();returnToLogin();
+  try{await task;}catch{/* The tab discarded its local session immediately. */}
 }
 async function fetchArchive(){
   if(!state.session)return;
@@ -390,9 +478,9 @@ async function fetchArchive(){
     state.pending=false;state.error=ex.message||'기록을 불러오지 못했습니다.';repaint();
   }
 }
-initShell();
-if(state.session)fetchArchive();else{setRecords(demoArchive());repaint();}
+if(state.session)enterWorkspace(state.session);else renderLogin();
 document.addEventListener('keydown',ev=>{
+  if(!state.session||!search)return;
   if(ev.key==='/'&&!ev.ctrlKey&&!ev.altKey&&!ev.metaKey&&!lastModal?.open&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'')){
     ev.preventDefault();search.focus();search.select();
   }

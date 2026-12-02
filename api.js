@@ -1,4 +1,7 @@
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
+import { passkeysSupported, presentPasskey } from "./passkeys.js";
+
+export { passkeysSupported };
 
 const origin = new URL(SUPABASE_URL).origin;
 if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(origin) || !SUPABASE_PUBLISHABLE_KEY.startsWith("sb_publishable_")) {
@@ -22,10 +25,21 @@ export class AuthError extends Error {
   }
 }
 
+const passkeyErrors = new Map([
+  ["passkey_disabled", "보관함 서버의 패스키 로그인이 꺼져 있습니다. 이메일로 로그인해 주세요."],
+  ["too_many_passkeys", "이 계정의 패스키 등록 한도에 도달했습니다."],
+  ["webauthn_credential_exists", "이 계정에 이미 등록한 패스키입니다."],
+  ["webauthn_credential_not_found", "이 보관함에 등록한 패스키를 선택해 주세요."],
+  ["webauthn_challenge_not_found", "패스키 요청이 종료되었습니다. 다시 시도해 주세요."],
+  ["webauthn_challenge_expired", "패스키 요청 시간이 지났습니다. 다시 시도해 주세요."],
+  ["webauthn_verification_failed", "패스키를 확인하지 못했습니다. 다시 시도해 주세요."]
+]);
+
 class HttpError extends Error {
-  constructor(status) {
-    super(status === 429 ? "요청이 많습니다. 잠시 뒤 다시 시도해 주세요." : "서버 요청을 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+  constructor(status, code) {
+    super(passkeyErrors.get(code) || (status === 429 ? "요청이 많습니다. 잠시 뒤 다시 시도해 주세요." : "서버 요청을 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요."));
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -72,7 +86,10 @@ async function request(path, { method = "GET", token, body, signal } = {}) {
       redirect: "error", referrerPolicy: "no-referrer", credentials: "omit",
       cache: "no-store", signal: controller.signal
     });
-    if (!response.ok) throw new HttpError(response.status);
+    if (!response.ok) {
+      const detail = await response.json().catch(() => null);
+      throw new HttpError(response.status, detail?.error_code ?? detail?.code);
+    }
     const raw = await response.text();
     if (!raw) return null;
     try { return JSON.parse(raw); }
@@ -105,6 +122,29 @@ export async function signIn(email, password) {
     if ([400, 401, 403, 422].includes(error.status)) throw new Error("이메일 또는 앱 비밀번호를 확인해 주세요.");
     throw error;
   }
+}
+
+export async function signInWithPasskey({ signal } = {}) {
+  clearSession();
+  const expected = revision;
+  const path = "/auth/v1/passkeys/authentication/";
+  const options = await request(path + "options", { method: "POST", body: {}, signal });
+  verifyRevision(expected);
+  const body = await presentPasskey(options, false, signal);
+  verifyRevision(expected);
+  const result = await request(path + "verify", { method: "POST", body, signal });
+  verifyRevision(expected);
+  session = decodeLogin(result);
+  return getSession();
+}
+
+export async function registerPasskey({ signal } = {}) {
+  const expected = revision;
+  const path = "/auth/v1/passkeys/registration/";
+  const options = await authenticatedRequest(path + "options", { method: "POST", body: {}, signal }, expected);
+  const body = await presentPasskey(options, true, signal);
+  const registration = await authenticatedRequest(path + "verify", { method: "POST", body, signal }, expected);
+  if (!registration?.id) throw new Error("패스키 등록 결과를 확인하지 못했습니다.");
 }
 
 async function refreshSession(expected) {
@@ -145,22 +185,20 @@ export async function signOut() {
   }
 }
 
-async function rows(params, expected, signal) {
+async function authenticatedRequest(path, options, expected) {
   verifyRevision(expected);
   if (!session) throw new AuthError("보관함을 보려면 로그인해 주세요.");
   let current = session.expiresAt <= Date.now() + 45000 ? await refreshSession(expected) : session;
-  // Restrict by owner explicitly even though Supabase also enforces ownership using RLS.
-  params.set("owner_id", "eq." + current.user.id);
-  const path = "/rest/v1/second_brain_knowledge?" + params;
+  verifyRevision(expected);
   let result;
-  try { result = await request(path, { token: current.accessToken, signal }); }
+  try { result = await request(path, { ...options, token: current.accessToken }); }
   catch (error) {
     if (error.status !== 401) throw error;
     verifyRevision(expected);
     if (session?.accessToken === current.accessToken) await refreshSession(expected);
     verifyRevision(expected);
     current = session;
-    try { result = await request(path, { token: current.accessToken, signal }); }
+    try { result = await request(path, { ...options, token: current.accessToken }); }
     catch (retryError) {
       if (retryError.status === 401 && expected === revision) {
         clearSession();
@@ -170,6 +208,31 @@ async function rows(params, expected, signal) {
     }
   }
   verifyRevision(expected);
+  return result;
+}
+
+function macAuthorizationPath(id) {
+  if (typeof id !== "string" || !uuid.test(id)) throw new Error("맥 연결 요청 주소를 확인해 주세요.");
+  return "/auth/v1/oauth/authorizations/" + id;
+}
+
+export async function getMacAuthorization(id) {
+  return authenticatedRequest(macAuthorizationPath(id), {}, revision);
+}
+
+export async function decideMacAuthorization(id, approve) {
+  if (typeof approve !== "boolean") throw new Error("맥 연결 허용 여부를 선택해 주세요.");
+  return authenticatedRequest(macAuthorizationPath(id) + "/consent", {
+    method: "POST", body: { action: approve ? "approve" : "deny" }
+  }, revision);
+}
+
+async function rows(params, expected, signal) {
+  verifyRevision(expected);
+  if (!session) throw new AuthError("보관함을 보려면 로그인해 주세요.");
+  // Restrict by owner explicitly even though Supabase also enforces ownership using RLS.
+  params.set("owner_id", "eq." + session.user.id);
+  const result = await authenticatedRequest("/rest/v1/second_brain_knowledge?" + params, { signal }, expected);
   if (!Array.isArray(result)) throw new Error("보관함 목록의 형식을 읽을 수 없습니다.");
   return result;
 }
