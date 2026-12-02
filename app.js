@@ -1,8 +1,10 @@
-import { getSession, signIn, signOut, loadArchive, getDetail, passkeysSupported, registerPasskey, signInWithPasskey } from './api.js';
+import { getSession, signIn, signOut, loadArchive, getDetail, loadPerspectiveData, passkeysSupported, registerPasskey, signInWithPasskey } from './api.js';
 import { showMacConsent, listenForMacSetup, announceMacSetup } from './mac-consent.js';
+import { createPerspectiveViews } from './perspective-ui.js';
+import { renderRevisitPanel } from './revisit.js';
 
 const app = document.getElementById('app');
-const pages = {dashboard:'대시보드', archive:'전체 기록', projects:'프로젝트', links:'저장한 링크'};
+const pages = {dashboard:'대시보드', archive:'전체 기록', perspectives:'나의 관점', projects:'프로젝트', links:'저장한 링크'};
 const kinds = {codex:'작업 카드', note:'메모', decision:'결정', link:'링크', document:'문서', activity:'파일 변경'};
 const fields = [['decisions','결정 · 근거'],['outcomes','결과 · 배운 점'],['checks','검증 · 한계'],['next_steps','남은 일']];
 const paths = {
@@ -10,6 +12,7 @@ const paths = {
   dashboard:['M3 3h7v7H3z','M14 3h7v7h-7z','M3 14h7v7H3z','M14 14h7v7h-7z'],
   archive:['M4 3h16v5H4z','M5 8v12h14V8','M9 12h6'],
   projects:['M3 7V5a1 1 0 0 1 1-1h5l2 3h9v13H3z'],
+  perspectives:['M5 4h14v17l-7-4-7 4z','M9 9h6'],
   links:['m10 13 4-4','M8 15l-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0','M16 9l1-1a3 3 0 0 0-4-4l-3 3'],
   link:['m10 14 4-4','M9 16l-2 2a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0','m15 8 2-2a3.5 3.5 0 1 1 5 5l-4 4a3.5 3.5 0 0 1-5 0'],
   codex:['M4 4h16v16H4z','m8 9 3 3-3 3','M13 15h3'],
@@ -83,14 +86,17 @@ function groupProjects(records) {
   for(const r of records) if(r.project){const old=counts.get(r.project);if(old)old.count++;else counts.set(r.project,{name:r.project,count:1,latest:r.created_at});}
   return [...counts.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'ko'));
 }
-const state={page:'dashboard',project:'',kind:'',query:'',sort:'new',p:1,records:[],projects:[],session:getSession(),pending:false,error:'',loadToken:0};
+const freshPerspectives=()=>({evidence:[],applications:[],perspectiveError:'',perspectiveReady:false});
+const state={page:'dashboard',project:'',kind:'',query:'',sort:'new',p:1,records:[],byId:new Map(),projects:[],session:getSession(),pending:false,error:'',loadToken:0,...freshPerspectives()};
 let loadingController=null,detailController=null,lastModal=null,shell,sidebar,main,top,search,account,crumb;
+let updateDetailPerspectives=null;
+const perspectiveViews=createPerspectiveViews({state,e,button,box,section,icon,pageHeader,head,detail,navigate,expire,renderPage,fetchArchive});
 const searchIndex=new WeakMap();
 function indexed(r){
   if(!searchIndex.has(r)) searchIndex.set(r,[r.title,r.project,kinds[r.kind],r.purpose,r.body,...(r.tags||[]),...fields.flatMap(([k])=>textList(r[k]))].filter(Boolean).join(' ').toLocaleLowerCase('ko').normalize('NFC'));
   return searchIndex.get(r);
 }
-function setRecords(list){state.records=list;state.projects=groupProjects(list);}
+function setRecords(list){state.records=list;state.byId=new Map(list.map(r=>[r.id,r]));state.projects=groupProjects(list);}
 function navigate(page, project=''){
   if(!pages[page])return;
   if(lastModal?.open)lastModal.close();
@@ -193,18 +199,24 @@ function dashboard(){
   const copy=box('hero-copy',e('span','hero-label','최근 12주'),heroTitle,e('p','hero-note',range+'  ·  '+num(activeWeeks)+'주 활동'));
   const art=box('hero-art');art.setAttribute('aria-hidden','true');hero.append(copy,art);
   const more=button('text-button view-all','전체 보기',()=>navigate('archive'));
-  return [pageHeader('작업 서재','',box('date-stamp',icon('calendar'),e('span','',date(Date.now(),{year:'numeric',month:'long',day:'numeric',weekday:'short'})))),hero,stats(),
-    box('dashboard-grid',section('panel records-panel',head('최근 기록',more),recordList(state.records.slice(0,5))),activityPanel())];
+  const revisit=state.perspectiveReady&&!state.pending?renderRevisitPanel({
+    records:state.records,evidence:state.evidence,applications:state.applications,
+    onOpen:record=>detail(record,true),onBrowse:()=>navigate('perspectives')
+  }):null;
+  return [pageHeader('작업 서재','',box('date-stamp',icon('calendar'),e('span','',date(Date.now(),{year:'numeric',month:'long',day:'numeric',weekday:'short'})))),hero,stats(),revisit,
+    box('dashboard-grid',section('panel records-panel',head('최근 기록',more),recordList(state.records.slice(0,5))),activityPanel())].filter(Boolean);
 }
 function datedTime(r){const t=e('time','record-date',shortDate(r.created_at));t.dateTime=r.created_at;t.title=date(r.created_at);return t;}
 function recordList(rows){
   const list=box('record-list');
+  const selected=new Set(state.evidence.map(row=>row.recordId));
   if(!rows.length){list.append(empty('기록이 없습니다.'));return list;}
   for(const r of rows){
     const b=button('record-row','',()=>detail(r));
     const kind=Object.hasOwn(kinds,r.kind)?r.kind:'note';
     const meta=box('record-meta',e('span','type-tag tag-'+kind,kinds[r.kind]||'기록'));
     if(r.project)meta.append(e('span','meta-divider','·'),e('span','record-project',r.project));
+    if(selected.has(r.id))meta.append(e('span','selected-record-tag','선별함'));
     const headline=e('span','record-title',r.title||'제목 없는 기록');
     b.append(box('record-icon type-'+kind,icon(kind)),box('record-main',headline,meta),box('record-end',datedTime(r),icon('right','row-chevron')));
     list.append(b);
@@ -289,7 +301,7 @@ function renderPage(){
     if(!state.records.length){main.replaceChildren(pageHeader('작업 서재'),err);return;}
     main.replaceChildren(err);
   }else{main.replaceChildren();}
-  const blocks=state.page==='dashboard'?dashboard():state.page==='projects'?projectPage():archive();
+  const blocks=state.page==='dashboard'?dashboard():state.page==='projects'?projectPage():state.page==='perspectives'?perspectiveViews.page():archive();
   main.append(...blocks);
 }
 function renderLogin(notice='') {
@@ -355,7 +367,7 @@ const consentActions = {
   }
 };
 async function enterWorkspace(session){
-  Object.assign(state,{session,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',error:''});
+  Object.assign(state,{session,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',error:'',...freshPerspectives()});
   setRecords([]);document.title='작업 서재 · 제2의 뇌';
   if(showMacConsent(app,consentActions))return;
   initShell();
@@ -429,11 +441,18 @@ function infoBlock(title,values){
   else{const list=e('ul','detail-list');for(const v of values)list.append(e('li','',v));sec.append(list);}
   return sec;
 }
-async function detail(record){
+async function detail(record,focusTools=false){
   detailController?.abort();const controller=new AbortController();detailController=controller;
   const d=modal('detail-modal','기록 상세');d.addEventListener('close',()=>controller.abort(),{once:true});
   const head=box('detail-header',e('span','detail-kicker','기록 상세'),iconButton('icon-button modal-close','기록 닫기','close',()=>d.close()));
   const content=box('detail-content');d.append(head,content);
+  let shown=null;
+  const perspectiveSlot=box('detail-perspectives');
+  function renderTools(){
+    if(shown)perspectiveSlot.replaceChildren(perspectiveViews.tools(shown,focusTools));
+  }
+  updateDetailPerspectives=renderTools;
+  d.addEventListener('close',()=>{if(updateDetailPerspectives===renderTools)updateDetailPerspectives=null;},{once:true});
   function paint(r,loading=false,error=''){
     const kind=Object.hasOwn(kinds,r.kind)?r.kind:'note';
     const meta=box('detail-meta',e('span','type-tag tag-'+kind,kinds[r.kind]||'기록'),
@@ -442,6 +461,9 @@ async function detail(record){
     content.replaceChildren(meta,e('h2','detail-title',r.title||'제목 없는 기록'),attrs);
     if(loading){const l=e('p','detail-loading','기록을 불러오는 중…');l.setAttribute('role','status');content.append(l);return;}
     if(error){content.append(box('error-banner',e('span','',error),button('text-button','다시 시도',()=>detail(record))));return;}
+    shown=r;
+    content.append(perspectiveSlot);renderTools();
+    if(focusTools)requestAnimationFrame(()=>perspectiveSlot.querySelector('button,summary')?.focus({preventScroll:true}));
     if(r.kind==='codex'){
       const status={aborted:'중단된 작업',incomplete:'완료 여부 미확인'}[r.state];if(status)content.append(e('p','detail-state',status));
       const entries=[['목적',r.purpose?[r.purpose]:[]],...fields.map(([k,label])=>[label,textList(r[k])])];
@@ -469,7 +491,7 @@ async function detail(record){
 function returnToLogin(notice=''){
   state.loadToken++;loadingController?.abort();detailController?.abort();
   if(lastModal?.open)lastModal.close();
-  Object.assign(state,{session:null,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',pending:false,error:''});
+  Object.assign(state,{session:null,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',pending:false,error:'',...freshPerspectives()});
   setRecords([]);renderLogin(notice);
   shell=sidebar=main=top=search=account=crumb=null;
 }
@@ -481,19 +503,23 @@ async function logout(){
 async function fetchArchive(){
   if(!state.session)return;
   const token=++state.loadToken;loadingController?.abort();const controller=new AbortController();loadingController=controller;
-  state.pending=true;state.error='';repaint();
+  state.pending=true;state.error='';repaint();updateDetailPerspectives?.();
   const refresh=account.querySelector('.refresh-button');if(refresh)refresh.disabled=true;
   try{
-    const records=await loadArchive({signal:controller.signal,onProgress:n=>{
+    const [records,perspectives]=await Promise.all([loadArchive({signal:controller.signal,onProgress:n=>{
       if(state.loadToken!==token)return;const l=main.querySelector('.loading-copy');
       if(l&&n>0)l.textContent='기록 '+num(n)+'건을 불러오는 중…';
-    }});
+    }}),loadPerspectiveData({signal:controller.signal}).catch(error=>{
+      if(error.code==='AUTH_REQUIRED')throw error;
+      return {perspectiveError:error.message||'선별한 관점을 불러오지 못했습니다.'};
+    })]);
     if(state.loadToken!==token)return;
-    setRecords(records);state.pending=false;repaint();
+    setRecords(records);Object.assign(state,{pending:false,perspectiveReady:!perspectives.perspectiveError,perspectiveError:''},perspectives);
+    repaint();updateDetailPerspectives?.();
   }catch(ex){
     if(state.loadToken!==token||controller.signal.aborted)return;
     if(ex.code==='AUTH_REQUIRED'){expire();return;}
-    state.pending=false;state.error=ex.message||'기록을 불러오지 못했습니다.';repaint();
+    state.pending=false;state.error=ex.message||'기록을 불러오지 못했습니다.';repaint();updateDetailPerspectives?.();
   }
 }
 if(state.session)enterWorkspace(state.session);else renderLogin();

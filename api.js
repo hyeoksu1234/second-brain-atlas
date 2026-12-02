@@ -71,7 +71,7 @@ function decodeLogin(value) {
   };
 }
 
-async function request(path, { method = "GET", token, body, signal } = {}) {
+async function request(path, { method = "GET", token, body, signal, prefer } = {}) {
   if (signal?.aborted) throw new DOMException("조회가 취소되었습니다.", "AbortError");
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -80,6 +80,7 @@ async function request(path, { method = "GET", token, body, signal } = {}) {
   const headers = { apikey: SUPABASE_PUBLISHABLE_KEY, Accept: "application/json" };
   if (token) headers.Authorization = "Bearer " + token;
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (prefer) headers.Prefer = prefer;
   try {
     const response = await fetch(origin + path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
@@ -306,4 +307,91 @@ export async function getDetail(id, kind, { signal } = {}) {
   const result = await rows(params, revision, signal);
   if (result.length !== 1 || result[0].id !== id || result[0].kind !== kind) throw new Error("이 계정에서 해당 기록을 찾을 수 없습니다.");
   return normalize(result[0]);
+}
+
+const evidenceTable = "second_brain_perspectives";
+const applicationTable = "second_brain_applications";
+const evidenceFields = "recordId:record_id,reason,question,kind,updatedAt:updated_at";
+const applicationFields = "sourceId:source_id,targetId:target_id,effect,updatedAt:updated_at," +
+  "sourceReason:source_reason,sourceQuestion:source_question,sourceKind:source_kind";
+
+function recordId(value) {
+  if (typeof value !== "string" || !uuid.test(value)) throw new Error("기록 주소를 확인해 주세요.");
+  return value;
+}
+
+function perspectiveText(value, max, label, optional = false) {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  if (!trimmed && !optional) throw new Error(label + " 내용을 입력해 주세요.");
+  if (Array.from(trimmed).length > max) throw new Error(label + " 길이는 " + max + "자 이내로 입력해 주세요.");
+  return trimmed;
+}
+
+function perspectiveUrl(table, params) {
+  if (!session) throw new AuthError();
+  return "/rest/v1/" + table + "?" + new URLSearchParams({ owner_id: "eq." + session.user.id, ...params });
+}
+
+async function perspectivePages(table, select, keys, signal, expected) {
+  const items = [];
+  let cursor;
+  for (;;) {
+    const params = { select, limit: String(pageSize), order: keys.map(key => key + ".asc").join(",") };
+    if (cursor) {
+      if (keys.length === 1) params.record_id = "gt." + recordId(cursor.recordId);
+      else {
+        const source = recordId(cursor.sourceId);
+        params.or = "(source_id.gt." + source + ",and(source_id.eq." + source + ",target_id.gt." + recordId(cursor.targetId) + "))";
+      }
+    }
+    const page = await authenticatedRequest(perspectiveUrl(table, params), { signal }, expected);
+    if (!Array.isArray(page)) throw new Error("선별한 기록 목록을 읽을 수 없습니다.");
+    if (!page.length) return items;
+    items.push(...page);
+    cursor = page[page.length - 1];
+  }
+}
+
+export async function loadPerspectiveData({ signal } = {}) {
+  const expected = revision;
+  const [evidence, applications] = await Promise.all([
+    perspectivePages(evidenceTable, evidenceFields, ["record_id"], signal, expected),
+    perspectivePages(applicationTable, applicationFields, ["source_id", "target_id"], signal, expected)
+  ]);
+  verifyRevision(expected);
+  return { evidence, applications };
+}
+
+async function savePerspectiveRow(table, select, keys, values) {
+  if (!session) throw new AuthError();
+  const params = { select, on_conflict: ["owner_id", ...Object.keys(keys)].join(",") };
+  const result = await authenticatedRequest(perspectiveUrl(table, params), {
+    method: "POST", prefer: "resolution=merge-duplicates,return=representation",
+    body: { owner_id: session.user.id, ...keys, ...values }
+  }, revision);
+  if (!Array.isArray(result) || result.length !== 1) throw new Error("저장 결과를 확인하지 못했습니다. 다시 불러와 주세요.");
+  return result[0];
+}
+
+export async function savePerspectiveEvidence(id, { reason, question, kind }) {
+  if (!["criterion", "counterexample", "observation"].includes(kind)) throw new Error("관점의 종류를 선택해 주세요.");
+  return savePerspectiveRow(evidenceTable, evidenceFields, { record_id: recordId(id) }, {
+    kind, reason: perspectiveText(reason, 1000, "선별 이유"), question: perspectiveText(question, 300, "질문", true)
+  });
+}
+
+export async function removePerspectiveEvidence(id) {
+  await authenticatedRequest(perspectiveUrl(evidenceTable, { record_id: "eq." + recordId(id) }), { method: "DELETE" }, revision);
+}
+
+export async function savePerspectiveApplication(sourceId, targetId, effect) {
+  if (sourceId === targetId) throw new Error("적용할 다른 작업을 골라 주세요.");
+  return savePerspectiveRow(applicationTable, applicationFields, {
+    source_id: recordId(sourceId), target_id: recordId(targetId)
+  }, { effect: perspectiveText(effect, 1000, "적용 결과") });
+}
+
+export async function removePerspectiveApplication(sourceId, targetId) {
+  const params = { source_id: "eq." + recordId(sourceId), target_id: "eq." + recordId(targetId) };
+  await authenticatedRequest(perspectiveUrl(applicationTable, params), { method: "DELETE" }, revision);
 }

@@ -11,8 +11,10 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = ("app.js", "api.js", "config.js", "mac-consent.js", "passkeys.js")
+MODULES = ("app.js", "api.js", "config.js", "mac-consent.js", "passkeys.js",
+           "perspective-ui.js", "perspectives.js", "revisit.js")
 ENTRY = re.compile(r'(<script type="module" src=")\./(?:assets/releases/[0-9a-f]+/)?app\.js("></script>)')
+STYLE = re.compile(r'(<link rel="stylesheet" href="\./style\.css)(?:\?v=[0-9a-f]+)?(">)')
 
 
 def release(check):
@@ -40,6 +42,10 @@ def release(check):
     page, count = ENTRY.subn(lambda m: m[1] + script_url + m[2], index.read_text(encoding="utf-8"))
     if count != 1:
         raise SystemExit("Expected one app.js module entry in index.html.")
+    style_version = hashlib.sha256((ROOT / "style.css").read_bytes()).hexdigest()[:16]
+    page, count = STYLE.subn(lambda m: m[1] + "?v=" + style_version + m[2], page)
+    if count != 1:
+        raise SystemExit("Expected one style.css stylesheet in index.html.")
     for entry in (index, ROOT / "mac-connect.html"):
         if entry.is_file() and entry.read_text(encoding="utf-8") == page:
             continue
