@@ -1,8 +1,7 @@
-import { getSession, getMacAuthorization, decideMacAuthorization } from './api.js';
+import { getSession, getMacAuthorization, decideMacAuthorization, isMacAuthorizationId } from './api.js';
 import { MAC_CLIENT_ID } from './config.js';
 
 const callback = 'http://127.0.0.1:47835/oauth/callback';
-const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const requestId = () => new URL(location.href).searchParams.get('authorization_id');
 const channelName = 'second-brain-atlas.mac-consent.v1';
 let stopListening = null;
@@ -36,7 +35,7 @@ export function listenForMacSetup(app, onLogout) {
   const timer = setTimeout(() => stopListening?.(), 10 * 60 * 1000);
   stopListening = () => { clearTimeout(timer); channel.close(); stopListening = null; };
   channel.onmessage = ({data}) => {
-    if (data?.type !== 'request' || !uuid.test(data.id) || getSession()?.user.id !== owner) return;
+    if (data?.type !== 'request' || !isMacAuthorizationId(data.id) || getSession()?.user.id !== owner) return;
     channel.postMessage({type:'received', id:data.id});
     stopListening();
     app.querySelector('dialog[open]')?.close();
@@ -49,7 +48,7 @@ export function listenForMacSetup(app, onLogout) {
 
 export function announceMacSetup(status) {
   const id = requestId();
-  if (!uuid.test(id) || !window.BroadcastChannel) return;
+  if (!isMacAuthorizationId(id) || !window.BroadcastChannel) return;
   const channel = new BroadcastChannel(channelName);
   channel.onmessage = ({data}) => {
     if (data?.type !== 'received' || data.id !== id) return;
@@ -78,7 +77,7 @@ export function showMacConsent(app, {onLogout, id = requestId()}) {
   document.title = 'Mac 연결 승인 · 제2의 뇌';
   async function load() {
     try {
-      if (!uuid.test(id)) throw new Error('올바른 연결 요청이 아닙니다. 설치 파일을 다시 열어 주세요.');
+      if (!isMacAuthorizationId(id)) throw new Error('올바른 연결 요청이 아닙니다. 설치 파일을 다시 열어 주세요.');
       const details = await getMacAuthorization(id);
       if (!screen.isConnected) return;
       const previous = details?.redirect_url ? checkedCallback(details.redirect_url) : null;

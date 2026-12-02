@@ -211,9 +211,15 @@ async function authenticatedRequest(path, options, expected) {
   return result;
 }
 
+// OAuth request IDs are opaque URL-safe tokens. User and record IDs are UUIDs.
+export function isMacAuthorizationId(value) {
+  return typeof value === "string" && value.length >= 16 && value.length <= 128 &&
+    !/[^A-Za-z0-9_-]/.test(value);
+}
+
 function macAuthorizationPath(id) {
-  if (typeof id !== "string" || !uuid.test(id)) throw new Error("맥 연결 요청 주소를 확인해 주세요.");
-  return "/auth/v1/oauth/authorizations/" + id;
+  if (!isMacAuthorizationId(id)) throw new Error("맥 연결 요청 주소를 확인해 주세요.");
+  return "/auth/v1/oauth/authorizations/" + encodeURIComponent(id);
 }
 
 export async function getMacAuthorization(id) {

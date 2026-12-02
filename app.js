@@ -397,8 +397,18 @@ function connectMacModal(){
     const download=e('a','primary-button setup-action');download.href='./downloads/second-brain-mac.zip';download.download='second-brain-mac.zip';
     download.addEventListener('click',()=>listenForMacSetup(app,logout));
     download.append(icon('download'),e('span','','Mac 연결 파일 다운로드'));
-    const sync=e('a','secondary-button setup-action sync-now','지금 동기화');sync.href='secondbrain-atlas://sync';
-    d.append(list,download,box('existing-mac',e('p','setup-subtitle','이 Mac에 이미 연결된 보관함으로'),sync));
+    const sync=e('a','secondary-button setup-action sync-now','지금 동기화');
+    const hint=e('p','setup-subtitle','이 계정에 이미 연결한 Mac이라면');
+    const owner=state.session.user.id;
+    sync.setAttribute('aria-disabled','true');
+    crypto.subtle.digest('SHA-256',new TextEncoder().encode(owner.toLowerCase())).then(digest=>{
+      if(!d.isConnected||state.session?.user.id!==owner)return;
+      const tag=Array.from(new Uint8Array(digest).slice(0,16),b=>b.toString(16).padStart(2,'0')).join('');
+      sync.href='secondbrain-atlas://sync/'+tag;
+      sync.removeAttribute('aria-disabled');
+    }).catch(()=>{hint.textContent='Mac 연결 파일을 다시 열어 동기화를 시작하세요.';});
+    d.append(list,download,box('existing-mac',hint,sync,
+      e('p','auth-help','버튼이 열리지 않으면 위 설치 파일로 연결 도구를 업데이트하세요.')));
   }else{
     d.append(e('p','setup-feedback','연결할 Mac의 브라우저에서 이 사이트에 로그인하고 ‘Mac 연결’을 눌러주세요.'));
   }
