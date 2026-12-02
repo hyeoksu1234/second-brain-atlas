@@ -346,10 +346,18 @@ function renderLogin(notice='') {
   form.addEventListener('submit',event=>{event.preventDefault();authenticate(false);});
   screen.append(box('auth-layout',identity,content));app.replaceChildren(screen);document.title='로그인 · 제2의 뇌';
 }
+const consentActions = {
+  onLogout:logout,
+  onWorkspace(){
+    const session=getSession();
+    if(session)enterWorkspace(session);
+    else expire();
+  }
+};
 async function enterWorkspace(session){
   Object.assign(state,{session,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',error:''});
   setRecords([]);document.title='작업 서재 · 제2의 뇌';
-  if(showMacConsent(app,{onLogout:logout}))return;
+  if(showMacConsent(app,consentActions))return;
   initShell();
   await fetchArchive();
 }
@@ -395,7 +403,7 @@ function connectMacModal(){
     const list=e('ol','setup-steps');
     for(const line of ['설치 파일을 내려받아 압축을 풉니다.','‘이 맥 연결.command’를 열고 브라우저에서 계정을 확인해 연결을 승인합니다.'])list.append(e('li','',line));
     const download=e('a','primary-button setup-action');download.href='./downloads/second-brain-mac.zip';download.download='second-brain-mac.zip';
-    download.addEventListener('click',()=>listenForMacSetup(app,logout));
+    download.addEventListener('click',()=>listenForMacSetup(app,consentActions));
     download.append(icon('download'),e('span','','Mac 연결 파일 다운로드'));
     const sync=e('a','secondary-button setup-action sync-now','지금 동기화');
     const hint=e('p','setup-subtitle','이 계정에 이미 연결한 Mac이라면');
