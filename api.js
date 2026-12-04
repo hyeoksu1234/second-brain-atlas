@@ -298,7 +298,31 @@ export async function loadArchive({ onProgress, signal } = {}) {
     }
   }
   verifyRevision(expected);
+  return sortArchive(records);
+}
+
+export function sortArchive(records) {
   return records.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id));
+}
+
+export async function getArchiveState({ signal } = {}) {
+  const state = await authenticatedRequest("/rest/v1/rpc/second_brain_archive_state", {
+    method: "POST", body: {}, signal
+  }, revision);
+  if (!/^(0|[1-9]\d{0,18})$/.test(state?.cursor) || !/^[a-f0-9]{64}$/.test(state?.key)) {
+    throw new Error("보관함 동기화 정보를 읽을 수 없습니다.");
+  }
+  return state;
+}
+
+export async function getArchiveDelta(after, through, { signal } = {}) {
+  const rows = await authenticatedRequest("/rest/v1/rpc/second_brain_archive_delta", {
+    method: "POST", body: { after_sequence: after, through_sequence: through }, signal
+  }, revision);
+  if (!Array.isArray(rows)) throw new Error("변경된 기록을 읽을 수 없습니다.");
+  return rows.map(row => ({
+    ...row, entry: row.collection === "record" && row.entry ? normalize(row.entry) : row.entry
+  }));
 }
 
 export async function getDetail(id, kind, { signal } = {}) {

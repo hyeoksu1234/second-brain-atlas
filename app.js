@@ -1,4 +1,5 @@
-import { getSession, signIn, signOut, loadArchive, getDetail, loadPerspectiveData, passkeysSupported, registerPasskey, signInWithPasskey } from './api.js';
+import { getSession, signIn, signOut, getDetail, passkeysSupported, registerPasskey, signInWithPasskey } from './api.js';
+import { syncArchive } from './archive-sync.js';
 import { showMacConsent, listenForMacSetup, announceMacSetup } from './mac-consent.js';
 import { createPerspectiveViews } from './perspective-ui.js';
 import { renderRevisitPanel } from './revisit.js';
@@ -91,6 +92,7 @@ const freshPerspectives=()=>({evidence:[],applications:[],perspectiveError:'',pe
 const state={page:'dashboard',project:'',kind:'',query:'',sort:'new',p:1,records:[],byId:new Map(),projects:[],session:getSession(),pending:false,error:'',loadToken:0,...freshPerspectives()};
 let loadingController=null,detailController=null,lastModal=null,shell,sidebar,main,top,search,account,crumb;
 let updateDetailPerspectives=null;
+let archiveSnapshot=null;
 const perspectiveViews=createPerspectiveViews({state,e,button,box,section,icon,pageHeader,head,detail,navigate,expire,renderPage,fetchArchive});
 const searchIndex=new WeakMap();
 function indexed(r){
@@ -146,8 +148,10 @@ function initShell(){
 function accountContent(){
   const passkey=button('secondary-button account-action passkey-settings','패스키 등록',passkeyModal,'fingerprint');
   passkey.title='패스키 등록';passkey.setAttribute('aria-label','패스키 등록');
+  const refresh=iconButton('icon-button refresh-button','최신 기록 불러오기','refresh',fetchArchive);
+  refresh.disabled=state.pending;
   return [passkey,button('login-button connect-button','Mac 연결',connectMacModal,'laptop'),
-          iconButton('icon-button refresh-button','최신 기록 불러오기','refresh',fetchArchive)];
+          refresh];
 }
 function repaint(){sidebar.replaceChildren(...sideContent());crumb.textContent=pages[state.page]; account.replaceChildren(...accountContent());renderPage();}
 function modal(cls,label){
@@ -303,6 +307,10 @@ function renderPage(){
     main.replaceChildren(err);
   }else{main.replaceChildren();}
   const blocks=state.page==='dashboard'?dashboard():state.page==='projects'?projectPage():state.page==='perspectives'?perspectiveViews.page():archive();
+  if(state.pending&&state.records.length){
+    const sync=e('p','archive-sync-status','저장된 기록을 표시하고 있어요. 변경분을 확인하는 중…');
+    sync.setAttribute('role','status');main.append(sync);
+  }
   main.append(...blocks);
 }
 function renderLogin(notice='') {
@@ -368,6 +376,7 @@ const consentActions = {
   }
 };
 async function enterWorkspace(session){
+  archiveSnapshot=null;
   Object.assign(state,{session,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',error:'',...freshPerspectives()});
   setRecords([]);document.title='작업 서재 · 제2의 뇌';
   if(showMacConsent(app,consentActions))return;
@@ -495,6 +504,7 @@ async function detail(record,focusTools=false){
 }
 function returnToLogin(notice=''){
   state.loadToken++;loadingController?.abort();detailController?.abort();
+  archiveSnapshot=null;
   if(lastModal?.open)lastModal.close();
   Object.assign(state,{session:null,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',pending:false,error:'',...freshPerspectives()});
   setRecords([]);renderLogin(notice);
@@ -509,18 +519,22 @@ async function fetchArchive(){
   if(!state.session)return;
   const token=++state.loadToken;loadingController?.abort();const controller=new AbortController();loadingController=controller;
   state.pending=true;state.error='';repaint();updateDetailPerspectives?.();
-  const refresh=account.querySelector('.refresh-button');if(refresh)refresh.disabled=true;
-  try{
-    const [records,perspectives]=await Promise.all([loadArchive({signal:controller.signal,onProgress:n=>{
-      if(state.loadToken!==token)return;const l=main.querySelector('.loading-copy');
-      if(l&&n>0)l.textContent='기록 '+num(n)+'건을 불러오는 중…';
-    }}),loadPerspectiveData({signal:controller.signal}).catch(error=>{
-      if(error.code==='AUTH_REQUIRED')throw error;
-      return {perspectiveError:error.message||'선별한 관점을 불러오지 못했습니다.'};
-    })]);
-    if(state.loadToken!==token)return;
-    setRecords(records);Object.assign(state,{pending:false,perspectiveReady:!perspectives.perspectiveError,perspectiveError:''},perspectives);
+  const apply=(snapshot,pending)=>{
+    if(state.loadToken!==token||controller.signal.aborted)return;
+    archiveSnapshot=snapshot;
+    if(state.records!==snapshot.records)setRecords(snapshot.records);
+    Object.assign(state,{pending,evidence:snapshot.evidence,applications:snapshot.applications,
+      perspectiveReady:!snapshot.perspectiveError,perspectiveError:snapshot.perspectiveError||''});
     repaint();updateDetailPerspectives?.();
+  };
+  try{
+    const snapshot=await syncArchive(state.session.user.id,archiveSnapshot,{
+      signal:controller.signal,onCached:cached=>apply(cached,true),onProgress:n=>{
+        if(state.loadToken!==token)return;const label=main.querySelector('.loading-copy');
+        if(label&&n>0)label.textContent='기록 '+num(n)+'건을 불러오는 중…';
+      }
+    });
+    apply(snapshot,false);
   }catch(ex){
     if(state.loadToken!==token||controller.signal.aborted)return;
     if(ex.code==='AUTH_REQUIRED'){expire();return;}
