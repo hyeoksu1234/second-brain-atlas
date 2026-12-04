@@ -362,10 +362,11 @@ export async function getArchiveDelta(after, through, { signal } = {}) {
 }
 
 export async function getDetail(id, kind, { signal } = {}) {
-  if (!uuid.test(id) || typeof kind !== "string" || !kind || kind.length > 100) throw new Error("기록 주소를 확인해 주세요.");
-  const params = new URLSearchParams({ select: listing + withDetails, id: "eq." + id, kind: "eq." + kind, limit: "1" });
+  if (!uuid.test(id) || (kind && (typeof kind !== "string" || kind.length > 100))) throw new Error("기록 주소를 확인해 주세요.");
+  const params = new URLSearchParams({ select: listing + withDetails, id: "eq." + id, limit: "1" });
+  if (kind) params.set("kind", "eq." + kind);
   const result = await rows(params, revision, signal);
-  if (result.length !== 1 || result[0].id !== id || result[0].kind !== kind) throw new Error("이 계정에서 해당 기록을 찾을 수 없습니다.");
+  if (result.length !== 1 || result[0].id !== id || (kind && result[0].kind !== kind)) throw new Error("이 계정에서 해당 기록을 찾을 수 없습니다.");
   return normalize(result[0]);
 }
 
@@ -541,7 +542,7 @@ export async function loadOntologyGraph(graphId, { signal } = {}) {
 
 export const codexPageSize = 30;
 const codexThreadFields = "id,title,created_at,updated_at";
-const codexTurnFields = "id,thread_id,worker_id,prompt,source_id,status,stage,result,failure,created_at,updated_at";
+const codexTurnFields = "id,thread_id,worker_id,prompt,source_id,status,stage,result,failure,evidence_ids,created_at,updated_at";
 
 export async function loadCodexQueue({ signal } = {}) {
   const expected = revision;

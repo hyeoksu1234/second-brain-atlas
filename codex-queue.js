@@ -1,16 +1,16 @@
 import {
-  cancelCodexJob, codexPageSize, loadCodexQueue, loadCodexThread, loadCodexThreads, loadCodexTurns, sendCodexJob
+  cancelCodexJob, codexPageSize, getDetail, loadCodexQueue, loadCodexThread, loadCodexThreads, loadCodexTurns, sendCodexJob
 } from './api.js';
 
 const activeStates = new Set(['queued','running','canceling']);
 const statusLabels = {
   queued:'대기 중', running:'실행 중', canceling:'취소하는 중', completed:'완료', failed:'실패', canceled:'취소됨'
 };
-const stages = {starting:'Mac에서 Codex를 여는 중', working:'요청을 검토하는 중', answering:'답변을 정리하는 중'};
+const stages = {starting:'Mac에서 Codex를 여는 중', working:'요청을 검토하는 중', searching:'서재에서 근거를 찾는 중', answering:'답변을 정리하는 중'};
 const online = device => Boolean(device) && Date.now()-Date.parse(device.last_seen)<60000;
 const canRun = device => online(device) && device.ready && device.chat_protocol>=2;
 const availability = device => !online(device)?'연결 끊김':device.chat_protocol<2?'연결 업데이트 필요':
-  device.ready?'연결됨':'Codex 로그인 필요';
+  device.ready?(device.chat_protocol>=3?'서재 검색 가능':'연결됨'):'Codex 로그인 필요';
 const newest = field => (a,b) => b[field].localeCompare(a[field]) || b.id.localeCompare(a.id);
 
 export function codexQueuePage({e,box,section,button,pageHeader,expire,date,source,byId,openSource,initialThread,onThread}) {
@@ -58,10 +58,12 @@ export function codexQueuePage({e,box,section,button,pageHeader,expire,date,sour
   intent.name='codex-prompt';intent.rows=3;intent.required=true;intent.maxLength=6000;
   intent.setAttribute('aria-label','Codex에 보낼 메시지');
   const attachment=box('codex-attachment');
+  const searchHint=e('p','codex-search-hint');
+  searchHint.hidden=true;
   const notice=e('p','codex-feedback');notice.setAttribute('role','status');
   const submit=e('button','primary-button','보내기');submit.type='submit';submit.disabled=true;
   const form=e('form','codex-compose');
-  form.append(attachment,intent,box('codex-compose-footer',notice,submit));
+  form.append(attachment,intent,box('codex-compose-footer',box('',searchHint,notice),submit));
   const region=box('panel codex-queue',rail,section('codex-conversation',toolbar,transcript,live,form));
 
   function notify(text='',error=false) {
@@ -85,6 +87,8 @@ export function codexQueuePage({e,box,section,button,pageHeader,expire,date,sour
     device.disabled=sending||!devices.length;
     intent.placeholder=roomId?'같은 대화에서 이어서 요청하기':'Codex에 무엇을 맡길까요?';
     submit.textContent=sending?'보내는 중…':'보내기';
+    searchHint.hidden=!canRun(worker);
+    searchHint.textContent=worker?.chat_protocol>=3?'서재 기록과 근거를 찾아달라고 요청할 수 있어요.':'서재 검색은 이 Mac의 연결을 업데이트하면 쓸 수 있어요.';
   }
 
   function renderAttachment() {
@@ -105,7 +109,8 @@ export function codexQueuePage({e,box,section,button,pageHeader,expire,date,sour
       });
       if(!options.length)options.push(e('option','','연결한 Mac 없음'));
       device.replaceChildren(...options);
-      device.value=items.some(row=>row.id===previous)?previous:(items.find(canRun)?.id||items[0]?.id||'');
+      const preferred=items.find(row=>canRun(row)&&row.chat_protocol>=3)||items.find(canRun)||items[0];
+      device.value=items.some(row=>row.id===previous)?previous:(preferred?.id||'');
     }
     updateForm();
   }
@@ -145,6 +150,24 @@ export function codexQueuePage({e,box,section,button,pageHeader,expire,date,sour
     turns=[];roomStamp=undefined;hasOlderTurns=false;observedRoom=false;renderedTurns='';
   }
 
+  function evidenceLinks(ids) {
+    const list=box('codex-evidence');
+    list.append(e('p','codex-evidence-label','조회한 서재 기록'));
+    ids.forEach((id,index)=>{
+      const entry=byId().get(id);
+      const action=button('codex-evidence-link',entry?.title||('기록 '+(index+1)+' 열기'),async()=>{
+        action.disabled=true;
+        try{
+          const record=entry||await getDetail(id,undefined,{signal});
+          if(region.isConnected)openSource(record);
+        }catch(error){errorMessage(error);}
+        finally{action.disabled=false;}
+      });
+      list.append(action);
+    });
+    return list;
+  }
+
   function renderTurns(forceBottom=false, keepOffset=false) {
     const signature=JSON.stringify([roomId,observedRoom,hasOlderTurns,renderedDevices,
       turns.map(({updated_at,...row})=>row)]);
@@ -166,6 +189,7 @@ export function codexQueuePage({e,box,section,button,pageHeader,expire,date,sour
       nodes.push(user);
       const response=box('codex-message codex-assistant-message',e('strong','codex-author','Codex'));
       if(turn.result)response.append(e('div','codex-answer',turn.result));
+      if(turn.evidence_ids?.length)response.append(evidenceLinks(turn.evidence_ids));
       if(!turn.result||turn.status!=='completed'){
         const machine=devices.find(row=>row.id===turn.worker_id);
         const status=turn.status==='running'&&online(machine)?stages[turn.stage]||statusLabels.running:statusLabels[turn.status];
