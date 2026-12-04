@@ -539,24 +539,65 @@ export async function loadOntologyGraph(graphId, { signal } = {}) {
   return graph;
 }
 
+export const codexPageSize = 30;
+const codexThreadFields = "id,title,created_at,updated_at";
+const codexTurnFields = "id,thread_id,worker_id,prompt,source_id,status,stage,result,failure,created_at,updated_at";
+
 export async function loadCodexQueue({ signal } = {}) {
   const expected = revision;
-  const [devices,jobs] = await Promise.all([
-    authenticatedRequest("/rest/v1/second_brain_codex_workers?select=id,label,ready,last_seen&order=label.asc", {signal}, expected),
-    authenticatedRequest("/rest/v1/second_brain_codex_jobs?select=id,worker_id,prompt,source_id,status,stage,result,failure,created_at,updated_at&order=created_at.desc,id.asc&limit=25", {signal}, expected)
+  const [devices,threads] = await Promise.all([
+    authenticatedRequest("/rest/v1/second_brain_codex_workers?select=id,label,ready,last_seen,chat_protocol&order=label.asc", {signal}, expected),
+    loadCodexThreads({signal})
   ]);
-  if (!Array.isArray(devices) || !Array.isArray(jobs)) throw new Error("Codex 작업 상태를 읽을 수 없습니다.");
-  return {devices,jobs};
+  if (!Array.isArray(devices)) throw new Error("Codex 연결 상태를 읽을 수 없습니다.");
+  return {devices,threads};
 }
 
-export async function sendCodexJob(device, prompt, source) {
+function codexBefore(column,row) {
+  const value = row[column];
+  if (typeof value !== "string" || !/^[-+:.TZ\d]+$/.test(value) || !Number.isFinite(Date.parse(value))) {
+    throw new Error("대화의 시점을 확인할 수 없습니다.");
+  }
+  return "(" + column + ".lt." + value + ",and(" + column + ".eq." + value + ",id.lt." + recordId(row.id) + "))";
+}
+
+export function loadCodexThreads({ before, signal } = {}) {
+  const params = new URLSearchParams({select:codexThreadFields,order:"updated_at.desc,id.desc",limit:String(codexPageSize)});
+  if (before) params.set("or",codexBefore("updated_at",before));
+  return codexList("second_brain_codex_threads",params,signal);
+}
+
+export async function loadCodexThread(id, { signal } = {}) {
+  const params = new URLSearchParams({select:codexThreadFields,id:"eq."+recordId(id),limit:"1"});
+  const rows = await codexList("second_brain_codex_threads",params,signal);
+  return rows[0] || null;
+}
+
+export function loadCodexTurns(thread, { before, latest, signal } = {}) {
+  const params = new URLSearchParams({select:codexTurnFields,thread_id:"eq."+recordId(thread),
+    order:"created_at.desc,id.desc",limit:latest?"1":String(codexPageSize)});
+  if (before) params.set("or",codexBefore("created_at",before));
+  return codexList("second_brain_codex_jobs",params,signal);
+}
+
+async function codexList(path, params, signal) {
+  const values = await authenticatedRequest("/rest/v1/"+path+"?"+params,{signal},revision);
+  if (!Array.isArray(values)) throw new Error("Codex 대화를 읽을 수 없습니다.");
+  return values;
+}
+
+export async function sendCodexJob(device, prompt, source, conversation, submission) {
   try {
-    const id = await authenticatedRequest("/rest/v1/rpc/second_brain_send_codex", {
-      method:"POST", body:{device:recordId(device),request:perspectiveText(prompt,6000,"요청"),source:source?recordId(source):null}
+    const answer = await authenticatedRequest("/rest/v1/rpc/second_brain_send_codex_chat", {
+      method:"POST", body:{
+        device:recordId(device),request:perspectiveText(prompt,6000,"요청"),
+        source:source?recordId(source):null,conversation:conversation?recordId(conversation):null,
+        submission:recordId(submission)
+      }
     }, revision);
-    return recordId(id);
+    return {id:recordId(answer?.id),thread_id:recordId(answer?.thread_id)};
   } catch (error) {
-    if (error.status===409) throw new Error("지금은 선택한 Mac에서 Codex를 받을 수 없어요.");
+    if (error.status===409) throw new Error("Mac 연결이나 이 대화에서 실행 중인 요청을 확인해 주세요.");
     throw error;
   }
 }

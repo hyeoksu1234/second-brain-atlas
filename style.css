@@ -427,28 +427,54 @@ dialog button svg{width:18px;height:18px}
 .ontology-definitions{font-size:13px;padding:10px 0 0 18px;color:var(--muted)}
 .source-highlight{border-left:3px solid #95afa2;padding-left:11px;scroll-margin-top:15px}
 @media(max-width:650px){.ontology-intro,.ontology-route,.ontology-decision,.ontology-vocabulary{padding:14px}.ontology-route-form{grid-template-columns:1fr}.ontology-route-form>button{justify-self:start}}
-.codex-queue{display:grid;gap:15px}
-.codex-request,.codex-setup,.codex-history{padding:18px 21px}
-.codex-queue h2{font-size:19px;margin-bottom:12px}
-.codex-setup summary{font-weight:650;cursor:pointer}
-.codex-setup p{margin:8px 0;color:var(--muted);font-size:14px}
-.codex-compose,.codex-field{display:grid;gap:7px;min-width:0}
-.codex-compose{align-items:start;justify-items:start;gap:11px}
-.codex-field{justify-self:stretch}
-.codex-field>span{font-size:13px;font-weight:650}
-.codex-field select{justify-self:start;max-width:100%}
-.codex-prompt{width:100%;font:inherit;border:1px solid var(--line);border-radius:8px;padding:10px;resize:vertical;background:#fff}
+.codex-queue{display:grid;grid-template-columns:224px minmax(0,1fr);height:min(790px,calc(100dvh - 143px));min-height:535px}
+.codex-rail{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0;background:#f1f3f2;padding:15px;border-right:1px solid var(--line)}
+.codex-rail>.secondary-button{align-self:stretch;text-align:left}
+.codex-rail-label{font-size:13px;color:var(--muted);margin-top:4px}
+.codex-rooms{overflow:auto;display:grid;gap:3px;align-content:start;min-height:0;flex:1}
+.codex-room{display:flex;align-items:center;gap:6px;min-height:37px;width:100%;text-align:left;border-radius:6px;padding:6px 8px;color:var(--ink);font-size:13px}
+.codex-room:hover,.codex-room[aria-current]{background:#e0e9e3}
+.codex-room-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.codex-room-time{font-size:11px;color:var(--muted);white-space:nowrap}
+.codex-setup{font-size:12px;color:var(--muted);padding-top:6px;border-top:1px solid var(--line)}
+.codex-setup summary{cursor:pointer;font-weight:650}
+.codex-setup p{margin:6px 0;line-height:1.55}
+.codex-conversation{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0}
+.codex-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:58px;padding:11px 18px;border-bottom:1px solid var(--line)}
+.codex-thread-title{font-size:16px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.codex-machine{max-width:210px}
+.codex-mobile-list{display:none}
+.codex-transcript{overflow-y:auto;min-height:0;padding:24px max(20px,calc((100% - 700px)/2));display:flex;flex-direction:column;gap:16px}
+.codex-empty{margin:auto;text-align:center;padding:22px 0;color:var(--muted)}
+.codex-empty h3{font-size:23px;color:var(--ink);margin-bottom:8px}
+.codex-empty p{font-size:14px}
+.codex-earlier{align-self:center}
+.codex-message{overflow-wrap:anywhere;font-size:14px;min-width:0}
+.codex-user-message{align-self:flex-end;max-width:min(590px,86%);display:grid;justify-items:end;gap:3px}
+.codex-user-bubble{border:1px solid #dce7df;background:#edf4ef;border-radius:14px 14px 4px 14px;padding:10px 13px;white-space:pre-wrap;color:var(--ink)}
+.codex-assistant-message{max-width:100%;display:grid;justify-items:start;gap:5px;padding-bottom:7px}
+.codex-author{font-size:13px;color:var(--sage)}
+.codex-answer{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;color:var(--ink);line-height:1.65}
+.codex-reference{font-size:12px;line-height:1.45;color:var(--sage);text-align:right;overflow-wrap:anywhere}
+.codex-turn-status,.codex-muted,.codex-feedback{color:var(--muted);font-size:13px}
+.codex-feedback.form-error{color:#922f2c;max-width:100%}
+.codex-compose{display:grid;gap:6px;padding:12px 18px;border-top:1px solid var(--line);background:#fbfcfb}
+.codex-compose-footer{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:36px}
+.codex-compose-footer button{margin-left:auto;flex:none}
+.codex-prompt{width:100%;font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px 12px;resize:vertical;max-height:155px;background:#fff}
 .codex-prompt:focus-visible{outline:3px solid #e18e66;outline-offset:2px}
-.codex-attachment{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 11px;font-size:13px;color:var(--sage)}
-.codex-muted,.codex-feedback{color:var(--muted);font-size:13px}
-.codex-feedback.form-error{color:#922f2c}
-.codex-job{padding:10px 0;border-top:1px solid var(--lightline)}
-.codex-job-heading{cursor:pointer;overflow-wrap:anywhere}
-.codex-badge{display:inline-block;font-size:11px;color:#334458;background:#ecf0f4;border-radius:4px;padding:1px 6px;margin:0 8px 0 3px}
-.codex-badge.running,.codex-badge.completed{color:#375646;background:#e4efe9}
-.codex-badge.failed{color:#873c39;background:#f7e7e6}
-.codex-job .codex-muted,.codex-job-prompt,.codex-live-stage{margin:7px 0;font-size:14px;overflow-wrap:anywhere}
-.codex-job-prompt{white-space:pre-wrap}
-.codex-live-stage{color:var(--sage)}
-.codex-answer{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;padding:10px 12px;background:#f4f7f5;border:1px solid var(--line);border-radius:7px;margin-top:8px}
-@media(max-width:650px){.codex-request,.codex-setup,.codex-history{padding:14px}}
+.codex-attachment{display:flex;flex-wrap:wrap;gap:3px 8px;align-items:baseline;font-size:13px;color:var(--sage);overflow-wrap:anywhere}
+.codex-attachment:empty,.codex-feedback:empty{display:none}
+.codex-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:740px){
+  .codex-queue{grid-template-columns:minmax(0,1fr);height:calc(100dvh - 125px);min-height:470px;position:relative}
+  .codex-rail{display:none;position:absolute;z-index:2;top:53px;left:0;bottom:0;max-width:84%;width:252px;box-shadow:4px 5px 12px #16271e1a}
+  .codex-rail.codex-rail-open{display:flex}
+  .codex-mobile-list{display:inline-flex;flex:none;font-size:12px;padding:5px 7px}
+  .codex-toolbar{min-height:52px;padding:7px 9px;gap:7px}
+  .codex-thread-title{font-size:14px}
+  .codex-machine{max-width:42%;font-size:12px;padding-inline:3px}
+  .codex-transcript{padding:16px 12px}
+  .codex-compose{padding:8px 10px}
+  .codex-prompt{font-size:14px;max-height:120px}
+}

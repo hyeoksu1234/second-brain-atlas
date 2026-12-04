@@ -97,6 +97,15 @@ let loadingController=null,detailController=null,lastModal=null,shell,sidebar,ma
 let updateDetailPerspectives=null;
 let archiveSnapshot=null;
 let codexQueueView=null,codexReference=null;
+function codexRoute(){
+  const match=/^#codex(?:\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}))?$/i.exec(location.hash);
+  return match?(match[1]||''):null;
+}
+function recordCodexRoute(thread){
+  const url=new URL(location.href);
+  url.hash=thread?'codex/'+thread:'codex';
+  if(url.href!==location.href)history.replaceState(null,'',url);
+}
 const perspectiveViews=createPerspectiveViews({state,e,button,box,section,icon,pageHeader,head,detail,navigate,expire,renderPage,fetchArchive});
 const searchIndex=new WeakMap();
 function indexed(r){
@@ -298,7 +307,10 @@ function projectPage(){
   return [pageHeader('프로젝트','',e('span','section-meta',num(state.projects.length)+'개 프로젝트')),grid];
 }
 function renderPage(){
-  if(state.page!=='codex'){codexQueueView=null;codexReference=null;}
+  if(state.page!=='codex'){
+    codexQueueView=null;codexReference=null;
+    if(codexRoute()!==null){const url=new URL(location.href);url.hash='';history.replaceState(null,'',url);}
+  }else if(codexRoute()===null)recordCodexRoute('');
   if(state.pending&&!state.records.length){
     main.setAttribute('aria-busy','true');
     main.replaceChildren(pageHeader(state.page==='dashboard'?'작업 서재':pages[state.page]),box('loading-state',e('span','spinner'),e('p','loading-copy','기록을 불러오는 중…')));
@@ -314,7 +326,8 @@ function renderPage(){
   const renderers={
     dashboard,projects:projectPage,perspectives:perspectiveViews.page,
     codex:()=>codexQueueView??=codexQueuePage({e,box,section,button,pageHeader,expire,date,
-      source:codexReference,byId:()=>state.byId,openSource:detail}),
+      source:codexReference,byId:()=>state.byId,openSource:detail,
+      initialThread:codexRoute(),onThread:recordCodexRoute}),
     ontology:()=>ontologyPage({e,button,box,section,pageHeader,date,byId:()=>state.byId,expire,
       openSource:(record,field)=>detail(record,false,field)})
   };
@@ -390,7 +403,7 @@ const consentActions = {
 };
 async function enterWorkspace(session){
   archiveSnapshot=null;
-  Object.assign(state,{session,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',error:'',...freshPerspectives()});
+  Object.assign(state,{session,page:codexRoute()!==null?'codex':'dashboard',project:'',kind:'',query:'',p:1,sort:'new',error:'',...freshPerspectives()});
   setRecords([]);document.title='작업 서재 · 제2의 뇌';
   if(showMacConsent(app,consentActions))return;
   initShell();
@@ -505,7 +518,7 @@ async function detail(record,focusTools=false,sourceField=''){
     const isCodex=r.kind==='codex',url=r.url||r.source;
     const anchor=linkEl(isCodex?'원래 Codex 채팅 열기':'출처 열기',url,isCodex);
     const send=button('text-button','이 기록으로 Codex에 요청',()=>{
-      codexReference=r;codexQueueView=null;navigate('codex');
+      codexReference=r;codexQueueView=null;recordCodexRoute('');navigate('codex');
     });
     content.append(box('detail-source',anchor,send));
     if(!anchor&&r.source&&!r.source.includes('://'))content.append(infoBlock('출처',[r.source]));
@@ -586,6 +599,9 @@ async function openWorkspace(){
   }
 }
 openWorkspace();
+window.addEventListener('hashchange',()=>{
+  if(state.session&&main&&codexRoute()!==null){codexQueueView=null;navigate('codex');}
+});
 window.addEventListener('pageshow',event=>{
   if(event.persisted)window.location.reload();
 });
