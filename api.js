@@ -395,3 +395,70 @@ export async function removePerspectiveApplication(sourceId, targetId) {
   const params = { source_id: "eq." + recordId(sourceId), target_id: "eq." + recordId(targetId) };
   await authenticatedRequest(perspectiveUrl(applicationTable, params), { method: "DELETE" }, revision);
 }
+
+const relationTable = "second_brain_relations";
+const relationFields = "id,fromId:from_record,toId:to_record,kind,reason,updatedAt:updated_at";
+
+export async function loadRecordRelations(id, { signal } = {}) {
+  const expected = revision;
+  const record = recordId(id);
+  const links = [];
+  let cursor;
+  for (;;) {
+    const filters = {
+      select: relationFields, or: "(from_record.eq." + record + ",to_record.eq." + record + ")",
+      order: "id.asc", limit: String(pageSize)
+    };
+    if (cursor) filters.id = "gt." + cursor;
+    const rows = await authenticatedRequest(perspectiveUrl(relationTable, filters), { signal }, expected);
+    if (!Array.isArray(rows)) throw new Error("기록의 연결을 읽을 수 없습니다.");
+    if (!rows.length) return links;
+    const last = recordId(rows.at(-1).id);
+    if (cursor && last <= cursor) throw new Error("연결의 순서가 변경됐습니다. 다시 불러와 주세요.");
+    links.push(...rows);
+    cursor = last;
+  }
+}
+
+export async function addRecordRelation(fromId, toId, kind, reason) {
+  if (fromId === toId) throw new Error("다른 기록을 골라 주세요.");
+  if (!["evidence", "counterexample", "follow_up"].includes(kind)) throw new Error("연결 종류를 골라 주세요.");
+  const body = {
+    from_record: recordId(fromId), to_record: recordId(toId), kind,
+    reason: perspectiveText(reason, 500, "연결 이유")
+  };
+  try {
+    return await changeRecordRelation("POST", { select: relationFields }, body);
+  } catch (error) {
+    if (error.code === "23505") throw new Error("이미 같은 종류로 연결한 기록입니다. 기존 연결을 수정할 수 있어요.");
+    throw error;
+  }
+}
+
+export function updateRecordRelation(row, reason) {
+  return modifyExistingRelation("PATCH", row, { reason: perspectiveText(reason, 500, "연결 이유") });
+}
+
+export function removeRecordRelation(row) {
+  return modifyExistingRelation("DELETE", row);
+}
+
+async function modifyExistingRelation(method, row, body) {
+  if (!Number.isFinite(Date.parse(row.updatedAt))) throw new Error("연결을 다시 불러와 주세요.");
+  return changeRecordRelation(method, {
+    select: relationFields, id: "eq." + recordId(row.id), updated_at: "eq." + row.updatedAt
+  }, body);
+}
+
+async function changeRecordRelation(method, params, body) {
+  const rows = await authenticatedRequest(perspectiveUrl(relationTable, params), {
+    method, body, prefer: "return=representation"
+  }, revision);
+  if (Array.isArray(rows) && rows.length === 1) return rows[0];
+  if (method !== "POST" && Array.isArray(rows) && !rows.length) {
+    const error = new Error("다른 탭이나 기기에서 이 연결이 바뀌었습니다. 연결을 다시 불러와 주세요.");
+    error.code = "RELATION_CHANGED";
+    throw error;
+  }
+  throw new Error("연결 변경을 확인할 수 없습니다. 다시 불러와 주세요.");
+}

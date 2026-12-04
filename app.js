@@ -2,6 +2,7 @@ import { getSession, signIn, signOut, loadArchive, getDetail, loadPerspectiveDat
 import { showMacConsent, listenForMacSetup, announceMacSetup } from './mac-consent.js';
 import { createPerspectiveViews } from './perspective-ui.js';
 import { renderRevisitPanel } from './revisit.js';
+import { recordRelations } from './record-relations.js';
 
 const app = document.getElementById('app');
 const pages = {dashboard:'대시보드', archive:'전체 기록', perspectives:'나의 관점', projects:'프로젝트', links:'저장한 링크'};
@@ -481,6 +482,10 @@ async function detail(record,focusTools=false){
     if(anchor)content.append(box('detail-source',anchor));
     else if(r.source&&!r.source.includes('://'))content.append(infoBlock('출처',[r.source]));
     if(r.detail){const details=e('details','capture-details');details.append(e('summary','','수집 정보'),e('p','detail-text',r.detail));content.append(details);}
+    content.append(recordRelations(r,{
+      e, button, box, records:()=>state.records, byId:()=>state.byId, kindLabel:kind=>kinds[kind]||'기록',
+      openRecord:detail, expire, signal:controller.signal
+    }));
   }
   const load=Boolean(state.session&&record.kind!=='codex');paint(record,load);d.showModal();
   if(load){
