@@ -319,7 +319,10 @@ export function codexQueuePage({e,box,section,button,pageHeader,expire,date,sour
   });
   intent.addEventListener('input',()=>{submission=null;updateForm();});
   intent.addEventListener('keydown',event=>{
-    if(event.key==='Enter'&&(event.metaKey||event.ctrlKey)&&!event.isComposing){event.preventDefault();form.requestSubmit();}
+    // Some browsers report a composition-confirming Enter as key code 229.
+    if(event.key!=='Enter'||event.shiftKey||event.isComposing||event.keyCode===229)return;
+    event.preventDefault();
+    if(!event.repeat&&!submit.disabled)form.requestSubmit(submit);
   });
   device.addEventListener('change',()=>{submission=null;updateForm();});
   const timer=setInterval(()=>{
