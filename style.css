@@ -391,3 +391,39 @@ dialog button svg{width:18px;height:18px}
 .relation-context-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px;align-items:baseline;font-size:13px}
 .relation-context-row>span{color:var(--muted)}
 @media(max-width:480px){.relation-panel{padding:12px}.relation-heading .text-button{padding-inline:0}}
+.ontology-pane{display:grid;gap:14px}
+.ontology-pane>.filter-select{justify-self:start}
+.ontology-status,.ontology-note{color:var(--muted);font-size:13px}
+.ontology-status .text-button{margin-left:8px}
+.ontology-graph,.ontology-timeline{display:grid;gap:13px}
+.ontology-intro,.ontology-route,.ontology-decision,.ontology-vocabulary{padding:19px 22px}
+.ontology-intro{background:#eef3f1}
+.ontology-intro h2{font-size:clamp(21px,3vw,30px);margin:4px 0 8px}
+.ontology-intro>p,.ontology-decision>p{font-size:15px;overflow-wrap:anywhere}
+.ontology-counts{display:flex;flex-wrap:wrap;gap:12px;color:var(--sage);font-size:13px;font-weight:650;margin-top:11px}
+.ontology-timeline{margin:5px 0}
+.ontology-timeline>h2,.ontology-route>h2{font-size:19px}
+.ontology-decision{border-left:3px solid #95afa2;scroll-margin-top:80px}
+.ontology-decision h3{font-size:18px;margin:4px 0 7px}
+.ontology-date{font-size:12px;color:var(--sage);font-weight:650}
+.ontology-source{font-size:13px;text-align:left;color:#335f55;padding:3px 0;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.ontology-decision>.ontology-source{margin-top:5px}
+.ontology-detail{margin-top:9px;padding-top:9px;border-top:1px solid var(--lightline)}
+.ontology-detail>summary,.ontology-vocabulary>summary{font-weight:650;font-size:14px;cursor:pointer}
+.ontology-edge{padding:10px 12px;margin-top:9px;border:1px solid var(--lightline);border-radius:8px;background:#f9faf9;overflow-wrap:anywhere}
+.ontology-edge.counterexample{border-left:3px solid #a97889}
+.ontology-edge-title,.ontology-edge-tools{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 10px}
+.ontology-edge-title h4{font-size:14px}
+.ontology-relation{font-size:12px;font-weight:650;color:var(--sage)}
+.counterexample .ontology-relation{color:#764a60}
+.ontology-edge-summary{font-size:14px;margin:5px 0}
+.ontology-edge-tools{margin-top:2px}
+.ontology-route-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end;margin:10px 0}
+.ontology-route-choice{display:grid;gap:3px;font-size:13px;color:var(--muted);min-width:0}
+.ontology-route-choice select{width:100%;min-width:0}
+.ontology-path{display:grid;gap:5px;padding-left:22px;margin-top:10px;font-size:14px}
+.ontology-path li{overflow-wrap:anywhere}
+.ontology-path li>*{margin-right:10px}
+.ontology-definitions{font-size:13px;padding:10px 0 0 18px;color:var(--muted)}
+.source-highlight{border-left:3px solid #95afa2;padding-left:11px;scroll-margin-top:15px}
+@media(max-width:650px){.ontology-intro,.ontology-route,.ontology-decision,.ontology-vocabulary{padding:14px}.ontology-route-form{grid-template-columns:1fr}.ontology-route-form>button{justify-self:start}}

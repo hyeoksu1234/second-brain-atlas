@@ -1,12 +1,13 @@
 import { getSession, signIn, signOut, getDetail, passkeysSupported, registerPasskey, signInWithPasskey } from './api.js';
 import { syncArchive } from './archive-sync.js';
+import { ontologyPage } from './ontology-ui.js';
 import { showMacConsent, listenForMacSetup, announceMacSetup } from './mac-consent.js';
 import { createPerspectiveViews } from './perspective-ui.js';
 import { renderRevisitPanel } from './revisit.js';
 import { recordRelations } from './record-relations.js';
 
 const app = document.getElementById('app');
-const pages = {dashboard:'대시보드', archive:'전체 기록', perspectives:'나의 관점', projects:'프로젝트', links:'저장한 링크'};
+const pages = {dashboard:'대시보드', archive:'전체 기록', perspectives:'나의 관점', ontology:'온톨로지', projects:'프로젝트', links:'저장한 링크'};
 const kinds = {codex:'작업 카드', note:'메모', decision:'결정', link:'링크', document:'문서', activity:'파일 변경'};
 const fields = [['decisions','결정 · 근거'],['outcomes','결과 · 배운 점'],['checks','검증 · 한계'],['next_steps','남은 일']];
 const paths = {
@@ -15,6 +16,7 @@ const paths = {
   archive:['M4 3h16v5H4z','M5 8v12h14V8','M9 12h6'],
   projects:['M3 7V5a1 1 0 0 1 1-1h5l2 3h9v13H3z'],
   perspectives:['M5 4h14v17l-7-4-7 4z','M9 9h6'],
+  ontology:['M5 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4','M19 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4','M19 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4','m7 7 10-3','m7 9 10 8'],
   links:['m10 13 4-4','M8 15l-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0','M16 9l1-1a3 3 0 0 0-4-4l-3 3'],
   link:['m10 14 4-4','M9 16l-2 2a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0','m15 8 2-2a3.5 3.5 0 1 1 5 5l-4 4a3.5 3.5 0 0 1-5 0'],
   codex:['M4 4h16v16H4z','m8 9 3 3-3 3','M13 15h3'],
@@ -306,7 +308,12 @@ function renderPage(){
     if(!state.records.length){main.replaceChildren(pageHeader('작업 서재'),err);return;}
     main.replaceChildren(err);
   }else{main.replaceChildren();}
-  const blocks=state.page==='dashboard'?dashboard():state.page==='projects'?projectPage():state.page==='perspectives'?perspectiveViews.page():archive();
+  const renderers={
+    dashboard,projects:projectPage,perspectives:perspectiveViews.page,
+    ontology:()=>ontologyPage({e,button,box,section,pageHeader,date,byId:()=>state.byId,expire,
+      openSource:(record,field)=>detail(record,false,field)})
+  };
+  const blocks=(renderers[state.page]||archive)();
   if(state.pending&&state.records.length){
     const sync=e('p','archive-sync-status','저장된 기록을 표시하고 있어요. 변경분을 확인하는 중…');
     sync.setAttribute('role','status');main.append(sync);
@@ -451,7 +458,7 @@ function infoBlock(title,values){
   else{const list=e('ul','detail-list');for(const v of values)list.append(e('li','',v));sec.append(list);}
   return sec;
 }
-async function detail(record,focusTools=false){
+async function detail(record,focusTools=false,sourceField=''){
   detailController?.abort();const controller=new AbortController();detailController=controller;
   const d=modal('detail-modal','기록 상세');d.addEventListener('close',()=>controller.abort(),{once:true});
   const head=box('detail-header',e('span','detail-kicker','기록 상세'),iconButton('icon-button modal-close','기록 닫기','close',()=>d.close()));
@@ -476,12 +483,15 @@ async function detail(record,focusTools=false){
     if(focusTools)requestAnimationFrame(()=>perspectiveSlot.querySelector('button,summary')?.focus({preventScroll:true}));
     if(r.kind==='codex'){
       const status={aborted:'중단된 작업',incomplete:'완료 여부 미확인'}[r.state];if(status)content.append(e('p','detail-state',status));
-      const entries=[['목적',r.purpose?[r.purpose]:[]],...fields.map(([k,label])=>[label,textList(r[k])])];
-      for(const [label,values] of entries){const v=infoBlock(label,values);if(v)content.append(v);}
+      const entries=[['purpose','목적',r.purpose?[r.purpose]:[]],...fields.map(([k,label])=>[k,label,textList(r[k])])];
+      for(const [key,label,values] of entries){const v=infoBlock(label,values);if(v){v.dataset.sourceField=key;content.append(v);}}
       if(r.body)content.append(infoBlock('기록',[r.body]));
     }else{
       const text=r.body||r.purpose||'';
-      if(text)content.append(infoBlock(r.kind==='link'?'요약':'기록', [text]));
+      if(text){
+        const body=infoBlock(r.kind==='link'?'요약':'기록',[text]);
+        body.dataset.sourceField='document';content.append(body);
+      }
       if(r.kind==='link'&&['pending','metadata_only'].includes(r.state))content.append(e('p','detail-state',r.state==='pending'?'본문 확인 대기':'제목만 확인'));
     }
     const tags=(r.tags||[]).filter(t=>t!==r.project);
@@ -495,6 +505,13 @@ async function detail(record,focusTools=false){
       e, button, box, records:()=>state.records, byId:()=>state.byId, kindLabel:kind=>kinds[kind]||'기록',
       openRecord:detail, expire, signal:controller.signal
     }));
+    if(sourceField)requestAnimationFrame(()=>{
+      if(!d.open)return;
+      const anchor=[...content.querySelectorAll('[data-source-field]')].find(node=>node.dataset.sourceField===sourceField);
+      if(!anchor)return;
+      anchor.classList.add('source-highlight');anchor.tabIndex=-1;
+      anchor.focus({preventScroll:true});anchor.scrollIntoView({block:'start',behavior:'instant'});
+    });
   }
   const load=Boolean(state.session&&record.kind!=='codex');paint(record,load);d.showModal();
   if(load){

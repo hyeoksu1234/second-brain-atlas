@@ -486,3 +486,19 @@ async function changeRecordRelation(method, params, body) {
   }
   throw new Error("연결 변경을 확인할 수 없습니다. 다시 불러와 주세요.");
 }
+
+export async function listOntologyGraphs({ signal } = {}) {
+  const rows = await authenticatedRequest("/rest/v1/second_brain_ontology_graphs?select=id,title,project&order=project.asc", { signal }, revision);
+  if (!Array.isArray(rows)) throw new Error("온톨로지 프로젝트 목록을 읽을 수 없습니다.");
+  return rows;
+}
+
+export async function loadOntologyGraph(graphId, { signal } = {}) {
+  const graph = await authenticatedRequest("/rest/v1/rpc/second_brain_read_ontology", {
+    method: "POST", body: { graph: recordId(graphId) }, signal
+  }, revision);
+  if (graph?.version !== 1 || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges) || !Array.isArray(graph.rules)) {
+    throw new Error("온톨로지 프로젝트를 불러올 수 없습니다.");
+  }
+  return graph;
+}
