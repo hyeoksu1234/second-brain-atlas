@@ -1,5 +1,6 @@
 import { getSession, hasTabSession, restoreTabSession, signIn, signOut, getDetail, passkeysSupported, registerPasskey, signInWithPasskey } from './api.js';
 import { syncArchive } from './archive-sync.js';
+import { codexQueuePage } from './codex-queue.js';
 import { ontologyPage } from './ontology-ui.js';
 import { showMacConsent, listenForMacSetup, announceMacSetup } from './mac-consent.js';
 import { createPerspectiveViews } from './perspective-ui.js';
@@ -7,7 +8,7 @@ import { renderRevisitPanel } from './revisit.js';
 import { recordRelations } from './record-relations.js';
 
 const app = document.getElementById('app');
-const pages = {dashboard:'대시보드', archive:'전체 기록', perspectives:'나의 관점', ontology:'온톨로지', projects:'프로젝트', links:'저장한 링크'};
+const pages = {dashboard:'대시보드', archive:'전체 기록', perspectives:'나의 관점', ontology:'온톨로지', codex:'Codex', projects:'프로젝트', links:'저장한 링크'};
 const kinds = {codex:'작업 카드', note:'메모', decision:'결정', link:'링크', document:'문서', activity:'파일 변경'};
 const fields = [['decisions','결정 · 근거'],['outcomes','결과 · 배운 점'],['checks','검증 · 한계'],['next_steps','남은 일']];
 const paths = {
@@ -95,6 +96,7 @@ const state={page:'dashboard',project:'',kind:'',query:'',sort:'new',p:1,records
 let loadingController=null,detailController=null,lastModal=null,shell,sidebar,main,top,search,account,crumb;
 let updateDetailPerspectives=null;
 let archiveSnapshot=null;
+let codexQueueView=null,codexReference=null;
 const perspectiveViews=createPerspectiveViews({state,e,button,box,section,icon,pageHeader,head,detail,navigate,expire,renderPage,fetchArchive});
 const searchIndex=new WeakMap();
 function indexed(r){
@@ -296,6 +298,7 @@ function projectPage(){
   return [pageHeader('프로젝트','',e('span','section-meta',num(state.projects.length)+'개 프로젝트')),grid];
 }
 function renderPage(){
+  if(state.page!=='codex'){codexQueueView=null;codexReference=null;}
   if(state.pending&&!state.records.length){
     main.setAttribute('aria-busy','true');
     main.replaceChildren(pageHeader(state.page==='dashboard'?'작업 서재':pages[state.page]),box('loading-state',e('span','spinner'),e('p','loading-copy','기록을 불러오는 중…')));
@@ -310,6 +313,8 @@ function renderPage(){
   }else{main.replaceChildren();}
   const renderers={
     dashboard,projects:projectPage,perspectives:perspectiveViews.page,
+    codex:()=>codexQueueView??=codexQueuePage({e,box,section,button,pageHeader,expire,date,
+      source:codexReference,byId:()=>state.byId,openSource:detail}),
     ontology:()=>ontologyPage({e,button,box,section,pageHeader,date,byId:()=>state.byId,expire,
       openSource:(record,field)=>detail(record,false,field)})
   };
@@ -499,8 +504,11 @@ async function detail(record,focusTools=false,sourceField=''){
     if(tags.length)content.append(box('detail-tags',...tags.map(t=>e('span','detail-tag',t))));
     const isCodex=r.kind==='codex',url=r.url||r.source;
     const anchor=linkEl(isCodex?'원래 Codex 채팅 열기':'출처 열기',url,isCodex);
-    if(anchor)content.append(box('detail-source',anchor));
-    else if(r.source&&!r.source.includes('://'))content.append(infoBlock('출처',[r.source]));
+    const send=button('text-button','이 기록으로 Codex에 요청',()=>{
+      codexReference=r;codexQueueView=null;navigate('codex');
+    });
+    content.append(box('detail-source',anchor,send));
+    if(!anchor&&r.source&&!r.source.includes('://'))content.append(infoBlock('출처',[r.source]));
     if(r.detail){const details=e('details','capture-details');details.append(e('summary','','수집 정보'),e('p','detail-text',r.detail));content.append(details);}
     content.append(recordRelations(r,{
       e, button, box, records:()=>state.records, byId:()=>state.byId, kindLabel:kind=>kinds[kind]||'기록',
@@ -523,6 +531,7 @@ async function detail(record,focusTools=false,sourceField=''){
 function returnToLogin(notice=''){
   state.loadToken++;loadingController?.abort();detailController?.abort();
   archiveSnapshot=null;
+  codexQueueView=null;codexReference=null;
   if(lastModal?.open)lastModal.close();
   Object.assign(state,{session:null,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',pending:false,error:'',...freshPerspectives()});
   setRecords([]);renderLogin(notice);

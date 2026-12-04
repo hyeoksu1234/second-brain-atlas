@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ("app.js", "api.js", "config.js", "mac-consent.js", "passkeys.js",
            "perspective-ui.js", "perspectives.js", "revisit.js", "record-relations.js",
-           "archive-cache.js", "archive-sync.js", "ontology-ui.js", "ontology-graph.js")
+           "archive-cache.js", "archive-sync.js", "ontology-ui.js", "ontology-graph.js", "codex-queue.js")
 ENTRY = re.compile(r'(<script type="module" src=")\./(?:assets/releases/[0-9a-f]+/)?app\.js("></script>)')
 STYLE = re.compile(r'(<link rel="stylesheet" href="\./style\.css)(?:\?v=[0-9a-f]+)?(">)')
 

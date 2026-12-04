@@ -538,3 +538,31 @@ export async function loadOntologyGraph(graphId, { signal } = {}) {
   }
   return graph;
 }
+
+export async function loadCodexQueue({ signal } = {}) {
+  const expected = revision;
+  const [devices,jobs] = await Promise.all([
+    authenticatedRequest("/rest/v1/second_brain_codex_workers?select=id,label,ready,last_seen&order=label.asc", {signal}, expected),
+    authenticatedRequest("/rest/v1/second_brain_codex_jobs?select=id,worker_id,prompt,source_id,status,stage,result,failure,created_at,updated_at&order=created_at.desc,id.asc&limit=25", {signal}, expected)
+  ]);
+  if (!Array.isArray(devices) || !Array.isArray(jobs)) throw new Error("Codex 작업 상태를 읽을 수 없습니다.");
+  return {devices,jobs};
+}
+
+export async function sendCodexJob(device, prompt, source) {
+  try {
+    const id = await authenticatedRequest("/rest/v1/rpc/second_brain_send_codex", {
+      method:"POST", body:{device:recordId(device),request:perspectiveText(prompt,6000,"요청"),source:source?recordId(source):null}
+    }, revision);
+    return recordId(id);
+  } catch (error) {
+    if (error.status===409) throw new Error("지금은 선택한 Mac에서 Codex를 받을 수 없어요.");
+    throw error;
+  }
+}
+
+export function cancelCodexJob(id) {
+  return authenticatedRequest("/rest/v1/rpc/second_brain_cancel_codex",{
+    method:"POST",body:{job:recordId(id)}
+  },revision);
+}
