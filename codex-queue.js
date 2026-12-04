@@ -10,7 +10,7 @@ const stages = {starting:'Mac에서 Codex를 여는 중', working:'요청을 검
 const online = device => Boolean(device) && Date.now()-Date.parse(device.last_seen)<60000;
 const canRun = device => online(device) && device.ready && device.chat_protocol>=2;
 const availability = device => !online(device)?'연결 끊김':device.chat_protocol<2?'연결 업데이트 필요':
-  device.ready?(device.chat_protocol>=3?'서재 검색 가능':'연결됨'):'Codex 로그인 필요';
+  !device.ready?'Codex 로그인 필요':device.chat_protocol>=4?'전체 서재 검색 가능':device.chat_protocol>=3?'서재 검색 가능':'연결됨';
 const newest = field => (a,b) => b[field].localeCompare(a[field]) || b.id.localeCompare(a.id);
 
 export function codexQueuePage({e,box,section,button,pageHeader,expire,date,source,byId,openSource,initialThread,onThread}) {
@@ -88,7 +88,8 @@ export function codexQueuePage({e,box,section,button,pageHeader,expire,date,sour
     intent.placeholder=roomId?'같은 대화에서 이어서 요청하기':'Codex에 무엇을 맡길까요?';
     submit.textContent=sending?'보내는 중…':'보내기';
     searchHint.hidden=!canRun(worker);
-    searchHint.textContent=worker?.chat_protocol>=3?'서재 기록과 근거를 찾아달라고 요청할 수 있어요.':'서재 검색은 이 Mac의 연결을 업데이트하면 쓸 수 있어요.';
+    searchHint.textContent=worker?.chat_protocol>=4?'여러 프로젝트의 기록을 한 질문으로 찾아 비교할 수 있어요.':
+      '이 Mac의 연결을 업데이트하면 개선된 서재 검색을 쓸 수 있어요.';
   }
 
   function renderAttachment() {
@@ -109,7 +110,7 @@ export function codexQueuePage({e,box,section,button,pageHeader,expire,date,sour
       });
       if(!options.length)options.push(e('option','','연결한 Mac 없음'));
       device.replaceChildren(...options);
-      const preferred=items.find(row=>canRun(row)&&row.chat_protocol>=3)||items.find(canRun)||items[0];
+      const preferred=items.filter(canRun).sort((a,b)=>b.chat_protocol-a.chat_protocol)[0]||items[0];
       device.value=items.some(row=>row.id===previous)?previous:(preferred?.id||'');
     }
     updateForm();
