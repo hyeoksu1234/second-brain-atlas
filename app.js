@@ -8,13 +8,14 @@ import { renderRevisitPanel } from './revisit.js';
 import { recordRelations } from './record-relations.js';
 
 const app = document.getElementById('app');
-const pages = {dashboard:'대시보드', archive:'전체 기록', perspectives:'나의 관점', ontology:'온톨로지', codex:'Codex', projects:'프로젝트', links:'저장한 링크'};
+const pages = {dashboard:'대시보드', archive:'전체 기록', guides:'실무 가이드', perspectives:'나의 관점', ontology:'온톨로지', codex:'Codex', projects:'프로젝트', links:'저장한 링크'};
 const kinds = {codex:'작업 카드', note:'메모', decision:'결정', link:'링크', document:'문서', activity:'파일 변경'};
 const fields = [['decisions','결정 · 근거'],['outcomes','결과 · 배운 점'],['checks','검증 · 한계'],['next_steps','남은 일']];
 const paths = {
   brand:['M3 8 12 3l9 5-9 5z','m3 12 9 5 9-5','m3 16 9 5 9-5'],
   dashboard:['M3 3h7v7H3z','M14 3h7v7h-7z','M3 14h7v7H3z','M14 14h7v7h-7z'],
   archive:['M4 3h16v5H4z','M5 8v12h14V8','M9 12h6'],
+  guides:['M12 6c-2-2-6-3-10-2v15c4-1 8 0 10 2 2-2 6-3 10-2V4c-4-1-8 0-10 2z','M12 6v15'],
   projects:['M3 7V5a1 1 0 0 1 1-1h5l2 3h9v13H3z'],
   perspectives:['M5 4h14v17l-7-4-7 4z','M9 9h6'],
   ontology:['M5 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4','M19 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4','M19 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4','m7 7 10-3','m7 9 10 8'],
@@ -101,11 +102,16 @@ function codexRoute(){
   const match=/^#codex(?:\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}))?$/i.exec(location.hash);
   return match?(match[1]||''):null;
 }
-function recordCodexRoute(thread){
+function linkedPage(){
+  if(location.hash==='#guides')return 'guides';
+  return codexRoute()===null?null:'codex';
+}
+function replacePageHash(hash){
   const url=new URL(location.href);
-  url.hash=thread?'codex/'+thread:'codex';
+  url.hash=hash;
   if(url.href!==location.href)history.replaceState(null,'',url);
 }
+function recordCodexRoute(thread){replacePageHash(thread?'codex/'+thread:'codex');}
 const perspectiveViews=createPerspectiveViews({state,e,button,box,section,icon,pageHeader,head,detail,navigate,expire,renderPage,fetchArchive});
 const searchIndex=new WeakMap();
 function indexed(r){
@@ -306,10 +312,35 @@ function projectPage(){
   if(!state.projects.length)grid.append(empty('프로젝트로 분류한 기록이 없습니다.'));
   return [pageHeader('프로젝트','',e('span','section-meta',num(state.projects.length)+'개 프로젝트')),grid];
 }
+function guidesPage(){
+  const phases=['범위 합의','연동 설계','고객 검수','오픈·인수인계','운영 대응'];
+  const groups=new Map(phases.map(phase=>[phase,[]]));
+  let count=0;
+  for(const record of state.records){
+    if(record.kind!=='document')continue;
+    const tags=textList(record.tags).map(tag=>tag.normalize('NFC').trim());
+    if(!tags.includes('실무가이드'))continue;
+    count++;
+    const stages=new Set(tags.filter(tag=>tag.startsWith('단계/')).map(tag=>tag.slice(3).trim()).filter(Boolean));
+    if(!stages.size)stages.add('단계 미분류');
+    for(const stage of stages){
+      if(!groups.has(stage))groups.set(stage,[]);
+      groups.get(stage).push(record);
+    }
+  }
+  const header=pageHeader(pages.guides,'',e('span','section-meta',num(count)+'개 가이드'));
+  if(!count)return [header,empty('저장된 실무 가이드가 없습니다.')];
+  const shelf=box('guide-shelf');
+  for(const [stage,items] of groups){
+    if(items.length)shelf.append(section('panel',head(stage),recordList(items)));
+  }
+  return [header,shelf];
+}
 function renderPage(){
   if(state.page!=='codex'){
     codexQueueView=null;codexReference=null;
-    if(codexRoute()!==null){const url=new URL(location.href);url.hash='';history.replaceState(null,'',url);}
+    if(state.page==='guides')replacePageHash('guides');
+    else if(linkedPage())replacePageHash('');
   }else if(codexRoute()===null)recordCodexRoute('');
   if(state.pending&&!state.records.length){
     main.setAttribute('aria-busy','true');
@@ -324,7 +355,7 @@ function renderPage(){
     main.replaceChildren(err);
   }else{main.replaceChildren();}
   const renderers={
-    dashboard,projects:projectPage,perspectives:perspectiveViews.page,
+    dashboard,projects:projectPage,guides:guidesPage,perspectives:perspectiveViews.page,
     codex:()=>codexQueueView??=codexQueuePage({e,box,section,button,pageHeader,expire,date,
       source:codexReference,byId:()=>state.byId,openSource:detail,
       initialThread:codexRoute(),onThread:recordCodexRoute}),
@@ -403,7 +434,7 @@ const consentActions = {
 };
 async function enterWorkspace(session){
   archiveSnapshot=null;
-  Object.assign(state,{session,page:codexRoute()!==null?'codex':'dashboard',project:'',kind:'',query:'',p:1,sort:'new',error:'',...freshPerspectives()});
+  Object.assign(state,{session,page:linkedPage()||'dashboard',project:'',kind:'',query:'',p:1,sort:'new',error:'',...freshPerspectives()});
   setRecords([]);document.title='작업 서재 · 제2의 뇌';
   if(showMacConsent(app,consentActions))return;
   initShell();
@@ -600,7 +631,10 @@ async function openWorkspace(){
 }
 openWorkspace();
 window.addEventListener('hashchange',()=>{
-  if(state.session&&main&&codexRoute()!==null){codexQueueView=null;navigate('codex');}
+  if(!state.session||!main)return;
+  const page=linkedPage();
+  if(page){codexQueueView=null;navigate(page);}
+  else if(!location.hash&&(state.page==='guides'||state.page==='codex'))navigate('dashboard');
 });
 window.addEventListener('pageshow',event=>{
   if(event.persisted)window.location.reload();
