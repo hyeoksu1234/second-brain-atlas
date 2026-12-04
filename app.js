@@ -1,4 +1,4 @@
-import { getSession, signIn, signOut, getDetail, passkeysSupported, registerPasskey, signInWithPasskey } from './api.js';
+import { getSession, hasTabSession, restoreTabSession, signIn, signOut, getDetail, passkeysSupported, registerPasskey, signInWithPasskey } from './api.js';
 import { syncArchive } from './archive-sync.js';
 import { ontologyPage } from './ontology-ui.js';
 import { showMacConsent, listenForMacSetup, announceMacSetup } from './mac-consent.js';
@@ -320,7 +320,7 @@ function renderPage(){
   }
   main.append(...blocks);
 }
-function renderLogin(notice='') {
+function renderLogin(notice='',retryRestore=false) {
   const screen=e('main','auth-screen');
   screen.id='main-content';screen.tabIndex=-1;
   const brand=box('auth-brand',box('brand-mark',icon('brand')),e('span','brand-name','제2의 뇌'));
@@ -333,6 +333,7 @@ function renderLogin(notice='') {
   const pairingNotice=e('p','session-notice');pairingNotice.setAttribute('role','status');
   pairingNotice.hidden=true;content.append(pairingNotice);announceMacSetup(pairingNotice);
   if(notice){const n=e('p','session-notice',notice);n.setAttribute('role','status');content.append(n);}
+  if(retryRestore)content.append(button('text-button','세션 복구 다시 시도',openWorkspace));
   const status=e('p','form-error');status.setAttribute('role','alert');status.hidden=true;
   const form=e('form','auth-form');
   function field(label,type,autocomplete){
@@ -558,7 +559,27 @@ async function fetchArchive(){
     state.pending=false;state.error=ex.message||'기록을 불러오지 못했습니다.';repaint();updateDetailPerspectives?.();
   }
 }
-if(state.session)enterWorkspace(state.session);else renderLogin();
+async function openWorkspace(){
+  const current=getSession();
+  if(current){await enterWorkspace(current);return;}
+  if(!hasTabSession()){renderLogin();return;}
+  const screen=e('main','auth-screen');
+  screen.id='main-content';
+  const wait=box('loading-state',e('span','spinner'),e('p','loading-copy','로그인 상태를 복구하는 중…'));
+  wait.setAttribute('role','status');screen.append(wait);app.replaceChildren(screen);
+  try{
+    const restored=await restoreTabSession();
+    if(restored)await enterWorkspace(restored);
+    else renderLogin();
+  }catch(error){
+    if(error.code==='AUTH_REQUIRED'){expire();return;}
+    renderLogin(error.message||'로그인 상태를 확인하지 못했습니다.',hasTabSession());
+  }
+}
+openWorkspace();
+window.addEventListener('pageshow',event=>{
+  if(event.persisted)window.location.reload();
+});
 document.addEventListener('keydown',ev=>{
   if(!state.session||!search)return;
   if(ev.key==='/'&&!ev.ctrlKey&&!ev.altKey&&!ev.metaKey&&!lastModal?.open&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'')){

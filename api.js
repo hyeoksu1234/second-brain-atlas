@@ -12,7 +12,8 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const pageSize = 450;
 const listing = "id,kind,title,created_at,device,tags,url,state:record->>status";
 const withDetails = ",body,source:record->>source,detail:record->>detail";
-// GitHub project sites share an origin. Keep credentials confined to this page instance.
+// Keep restoration scoped to this browser tab. GitHub project sites share an origin.
+const tabSessionKey = "second-brain-atlas.session.v1";
 let session = null;
 let revision = 0;
 let refreshing = null;
@@ -47,6 +48,29 @@ function clearSession() {
   revision++;
   refreshing = null;
   session = null;
+  try { globalThis.sessionStorage?.removeItem(tabSessionKey); } catch { /* Storage is optional. */ }
+}
+
+function readTabSession() {
+  try {
+    const saved = JSON.parse(globalThis.sessionStorage?.getItem(tabSessionKey) || "null");
+    if (saved?.origin !== origin || !uuid.test(saved.userId) ||
+        typeof saved.refreshToken !== "string" || !saved.refreshToken || saved.refreshToken.length > 1024) return null;
+    return saved;
+  } catch { return null; }
+}
+
+function setSession(next) {
+  session = next;
+  try {
+    globalThis.sessionStorage?.setItem(tabSessionKey, JSON.stringify({
+      origin, userId: next.user.id, refreshToken: next.refreshToken
+    }));
+  } catch { /* In private mode, login can still work with a session in memory. */ }
+}
+
+export function hasTabSession() {
+  return readTabSession() !== null;
 }
 
 export function getSession() {
@@ -117,7 +141,7 @@ export async function signIn(email, password) {
       method: "POST", body: { email: email.trim(), password }
     });
     verifyRevision(expected);
-    session = decodeLogin(result);
+    setSession(decodeLogin(result));
     return getSession();
   } catch (error) {
     if ([400, 401, 403, 422].includes(error.status)) throw new Error("이메일 또는 앱 비밀번호를 확인해 주세요.");
@@ -135,7 +159,15 @@ export async function signInWithPasskey({ signal } = {}) {
   verifyRevision(expected);
   const result = await request(path + "verify", { method: "POST", body, signal });
   verifyRevision(expected);
-  session = decodeLogin(result);
+  setSession(decodeLogin(result));
+  return getSession();
+}
+
+export async function restoreTabSession() {
+  if (session) return getSession();
+  const saved = readTabSession();
+  if (!saved) return null;
+  await renewSession(saved.refreshToken, saved.userId, revision);
   return getSession();
 }
 
@@ -151,17 +183,21 @@ export async function registerPasskey({ signal } = {}) {
 async function refreshSession(expected) {
   verifyRevision(expected);
   if (!session) throw new AuthError();
+  return renewSession(session.refreshToken, session.user.id, expected);
+}
+
+async function renewSession(refreshToken, userId, expected) {
+  verifyRevision(expected);
   if (refreshing) return refreshing;
-  const previous = session;
   const promise = (async () => {
     try {
       const result = await request("/auth/v1/token?grant_type=refresh_token", {
-        method: "POST", body: { refresh_token: previous.refreshToken }
+        method: "POST", body: { refresh_token: refreshToken }
       });
       verifyRevision(expected);
       const next = decodeLogin(result);
-      if (next.user.id !== previous.user.id) throw new AuthError();
-      session = next;
+      if (next.user.id !== userId) throw new AuthError();
+      setSession(next);
       return next;
     } catch (error) {
       if (expected === revision && ([400, 401, 403, 422].includes(error.status) || error instanceof AuthError)) {
