@@ -6,9 +6,10 @@ import { showMacConsent, listenForMacSetup, announceMacSetup } from './mac-conse
 import { createPerspectiveViews } from './perspective-ui.js';
 import { renderRevisitPanel } from './revisit.js';
 import { recordRelations } from './record-relations.js';
+import { createOffonViews, offonRoute, renderOffonBody } from './offon-projects.js';
 
 const app = document.getElementById('app');
-const pages = {dashboard:'대시보드', archive:'전체 기록', guides:'실무 가이드', perspectives:'나의 관점', ontology:'온톨로지', codex:'Codex', projects:'프로젝트', links:'저장한 링크'};
+const pages = {dashboard:'대시보드', archive:'전체 기록', guides:'실무 가이드', perspectives:'나의 관점', ontology:'온톨로지', codex:'Codex', projects:'프로젝트', offon:'Offon 프로젝트', links:'저장한 링크'};
 const kinds = {codex:'작업 카드', note:'메모', decision:'결정', link:'링크', document:'문서', activity:'파일 변경'};
 const fields = [['decisions','결정 · 근거'],['outcomes','결과 · 배운 점'],['checks','검증 · 한계'],['next_steps','남은 일']];
 const paths = {
@@ -17,6 +18,7 @@ const paths = {
   archive:['M4 3h16v5H4z','M5 8v12h14V8','M9 12h6'],
   guides:['M12 6c-2-2-6-3-10-2v15c4-1 8 0 10 2 2-2 6-3 10-2V4c-4-1-8 0-10 2z','M12 6v15'],
   projects:['M3 7V5a1 1 0 0 1 1-1h5l2 3h9v13H3z'],
+  offon:['M3 4h7v6H3z','M14 14h7v6h-7z','M6 10v7h8'],
   perspectives:['M5 4h14v17l-7-4-7 4z','M9 9h6'],
   ontology:['M5 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4','M19 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4','M19 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4','m7 7 10-3','m7 9 10 8'],
   links:['m10 13 4-4','M8 15l-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0','M16 9l1-1a3 3 0 0 0-4-4l-3 3'],
@@ -103,6 +105,8 @@ function codexRoute(){
   return match?(match[1]||''):null;
 }
 function linkedPage(){
+  if(offonRoute(location.hash)!==null)return 'offon';
+  if(location.hash==='#projects')return 'projects';
   if(location.hash==='#guides')return 'guides';
   return codexRoute()===null?null:'codex';
 }
@@ -113,15 +117,17 @@ function replacePageHash(hash){
 }
 function recordCodexRoute(thread){replacePageHash(thread?'codex/'+thread:'codex');}
 const perspectiveViews=createPerspectiveViews({state,e,button,box,section,icon,pageHeader,head,detail,navigate,expire,renderPage,fetchArchive});
+const offonViews=createOffonViews({state,e,box,section,button,icon,pageHeader,head,empty,linkEl,detail,expire});
 const searchIndex=new WeakMap();
 function indexed(r){
   if(!searchIndex.has(r)) searchIndex.set(r,[r.title,r.project,kinds[r.kind],r.purpose,r.body,...(r.tags||[]),...fields.flatMap(([k])=>textList(r[k]))].filter(Boolean).join(' ').toLocaleLowerCase('ko').normalize('NFC'));
   return searchIndex.get(r);
 }
 function setRecords(list){state.records=list;state.byId=new Map(list.map(r=>[r.id,r]));state.projects=groupProjects(list);}
-function navigate(page, project=''){
+function navigate(page, project='', fromHash=false){
   if(!pages[page])return;
   if(lastModal?.open)lastModal.close();
+  if(page==='offon'&&!fromHash&&location.hash!=='#offon')history.pushState(null,'','#offon');
   Object.assign(state,{page,project,kind:'',query:'',sort:'new',p:1});search.value='';
   repaint();main.focus({preventScroll:true});window.scrollTo({top:0,behavior:'auto'});
 }
@@ -310,7 +316,8 @@ function projectPage(){
     const b=button('project-card','',()=>navigate('archive',p.name));b.append(box('project-card-icon color-'+(i%4),icon('projects')),e('h2','project-title',p.name),e('span','project-count','기록 '+num(p.count)+'건'),e('span','project-latest','최근 '+date(p.latest,{month:'long',day:'numeric'})));grid.append(b);
   });
   if(!state.projects.length)grid.append(empty('프로젝트로 분류한 기록이 없습니다.'));
-  return [pageHeader('프로젝트','',e('span','section-meta',num(state.projects.length)+'개 프로젝트')),grid];
+  return [pageHeader('프로젝트',num(state.projects.length)+'개 프로젝트',
+    button('secondary-button','Offon 프로젝트 보기',()=>navigate('offon'),'offon')),grid];
 }
 function guidesPage(){
   const phases=['범위 합의','연동 설계','고객 검수','오픈·인수인계','운영 대응'];
@@ -340,6 +347,8 @@ function renderPage(){
   if(state.page!=='codex'){
     codexQueueView=null;codexReference=null;
     if(state.page==='guides')replacePageHash('guides');
+    else if(state.page==='projects')replacePageHash('projects');
+    else if(state.page==='offon'){if(offonRoute(location.hash)===null)replacePageHash('offon');}
     else if(linkedPage())replacePageHash('');
   }else if(codexRoute()===null)recordCodexRoute('');
   if(state.pending&&!state.records.length){
@@ -356,6 +365,7 @@ function renderPage(){
   }else{main.replaceChildren();}
   const renderers={
     dashboard,projects:projectPage,guides:guidesPage,perspectives:perspectiveViews.page,
+    offon:()=>offonViews.page(offonRoute(location.hash)),
     codex:()=>codexQueueView??=codexQueuePage({e,box,section,button,pageHeader,expire,date,
       source:codexReference,byId:()=>state.byId,openSource:detail,
       initialThread:codexRoute(),onThread:recordCodexRoute}),
@@ -540,11 +550,13 @@ async function detail(record,focusTools=false,sourceField=''){
       const text=r.body||r.purpose||'';
       if(text){
         const body=infoBlock(r.kind==='link'?'요약':'기록',[text]);
+        if(r.kind==='document'&&r.tags?.some(t=>/^Offon(?: |$)|^offon-id\//.test(t)))
+          renderOffonBody(body.querySelector('.detail-text'),text,linkEl);
         body.dataset.sourceField='document';content.append(body);
       }
       if(r.kind==='link'&&['pending','metadata_only'].includes(r.state))content.append(e('p','detail-state',r.state==='pending'?'본문 확인 대기':'제목만 확인'));
     }
-    const tags=(r.tags||[]).filter(t=>t!==r.project);
+    const tags=(r.tags||[]).filter(t=>t!==r.project&&!/^offon-(id|key)\//.test(t));
     if(tags.length)content.append(box('detail-tags',...tags.map(t=>e('span','detail-tag',t))));
     const isCodex=r.kind==='codex',url=r.url||r.source;
     const anchor=linkEl(isCodex?'원래 Codex 채팅 열기':'출처 열기',url,isCodex);
@@ -575,6 +587,7 @@ async function detail(record,focusTools=false,sourceField=''){
 function returnToLogin(notice=''){
   state.loadToken++;loadingController?.abort();detailController?.abort();
   archiveSnapshot=null;
+  offonViews.reset();
   codexQueueView=null;codexReference=null;
   if(lastModal?.open)lastModal.close();
   Object.assign(state,{session:null,page:'dashboard',project:'',kind:'',query:'',p:1,sort:'new',pending:false,error:'',...freshPerspectives()});
@@ -633,8 +646,8 @@ openWorkspace();
 window.addEventListener('hashchange',()=>{
   if(!state.session||!main)return;
   const page=linkedPage();
-  if(page){codexQueueView=null;navigate(page);}
-  else if(!location.hash&&(state.page==='guides'||state.page==='codex'))navigate('dashboard');
+  if(page){codexQueueView=null;navigate(page,'',true);}
+  else if(!location.hash&&['guides','codex','offon','projects'].includes(state.page))navigate('dashboard');
 });
 window.addEventListener('pageshow',event=>{
   if(event.persisted)window.location.reload();

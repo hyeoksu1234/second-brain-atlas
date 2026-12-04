@@ -488,3 +488,26 @@ dialog button svg{width:18px;height:18px}
   .codex-compose{padding:8px 10px}
   .codex-prompt{font-size:14px;max-height:120px}
 }
+
+.offon-toolbar{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:8px;background:var(--white);padding:0 12px;max-width:420px;margin-bottom:16px;color:var(--muted)}
+.offon-search{width:100%;min-width:0;padding:10px 0;border:0;background:transparent;color:var(--ink)}
+.offon-toolbar:focus-within{outline:2px solid var(--sage);outline-offset:2px}
+.offon-search:focus{outline:0}
+.offon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px}
+.offon-card{justify-content:space-between;gap:15px}
+.offon-card-foot{display:flex;align-items:center;justify-content:space-between;width:100%;color:var(--muted)}
+.offon-card-foot svg,.offon-back svg{width:15px;height:15px}
+.offon-back{display:inline-flex;align-items:center;gap:4px;margin:0 0 10px}
+.offon-section{margin-bottom:15px;min-width:0}
+.offon-body,.offon-rows{padding:0 20px 16px;overflow-wrap:anywhere}
+.offon-body{white-space:pre-line;line-height:1.7;font-size:15px}
+.offon-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.offon-row+.offon-row,.offon-related+.offon-related{border-top:1px solid var(--lightline)}
+.offon-record{display:block;min-width:0;padding:11px 0;overflow-wrap:anywhere;text-align:left;font-size:14px;font-weight:600}
+.offon-record:hover{text-decoration:underline;text-underline-offset:3px}
+.offon-related{width:100%;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.offon-record-date{flex:none;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:450}
+.offon-more{margin-top:10px}
+.offon-row .source-link{flex:none;font-size:12px}
+.offon-note{font-size:14px;color:var(--muted)}
+@media(max-width:600px){.offon-body,.offon-rows{padding-inline:15px}.offon-grid{gap:8px}.offon-card{padding:13px 15px;gap:6px}}
